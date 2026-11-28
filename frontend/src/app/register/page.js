@@ -374,8 +374,9 @@ export default function RegisterPage() {
                     onChange={(e) => setForm({ ...form, consent: e.target.checked })}
                   />
                   <span className="text-base text-body leading-snug">
-                    I consent to the processing of my healthcare data and my baby&apos;s data in
-                    accordance with the Nigeria Data Protection Act (NDPA) 2023.
+                    I consent to my personal data, my baby&apos;s data and the health
+                    information recorded by clinic staff during my visits being stored and
+                    used for my care, in line with the Nigeria Data Protection Act 2023.
                   </span>
                 </label>
               </div>

@@ -49,4 +49,9 @@ module.exports = {
   reminderHours: (process.env.REMINDER_HOURS || '24,2')
     .split(',')
     .map((h) => parseInt(h.trim(), 10)),
+
+  // Feature switches
+  get visitRecordsEnabled() {
+    return process.env.VISIT_RECORDS_ENABLED === 'true';
+  },
 };

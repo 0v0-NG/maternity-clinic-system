@@ -125,6 +125,57 @@ const isDuplicateIdNumberError = (err) => {
   );
 };
 
+/**
+ * Derive uppercase initials from a staff member's full name.
+ * @param {string|null|undefined} name
+ * @returns {string}
+ */
+const deriveStaffInitials = (name) => {
+  if (!name || typeof name !== 'string') return '';
+  const parts = name
+    .trim()
+    .split(/\s+/)
+    .map((part) => part.replace(/[^A-Za-z]/g, ''))
+    .filter(Boolean);
+  if (!parts.length) return '';
+  return parts.map((part) => part[0].toUpperCase()).join('');
+};
+
+/**
+ * Normalize a DB date value (Date or string) to 'YYYY-MM-DD' or null.
+ * @param {Date|string|null|undefined} val
+ * @returns {string|null}
+ */
+const normalizeDateOnly = (val) => {
+  if (!val) return null;
+  if (val instanceof Date) {
+    return Number.isNaN(val.getTime()) ? null : val.toISOString().slice(0, 10);
+  }
+  const str = String(val).trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
+    return str.slice(0, 10);
+  }
+  return null;
+};
+
+/**
+ * Validate a strict calendar date string in YYYY-MM-DD format.
+ * @param {string} val
+ * @returns {boolean}
+ */
+const isValidDateString = (val) => {
+  if (typeof val !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(val)) {
+    return false;
+  }
+  const [y, m, d] = val.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
+  );
+};
+
 module.exports = {
   generateQueueNumber,
   formatPhone,
@@ -134,6 +185,9 @@ module.exports = {
   generateActivationCode,
   parseDbTimestamp,
   isDuplicateIdNumberError,
+  deriveStaffInitials,
+  normalizeDateOnly,
+  isValidDateString,
   ID_NUMBER_REGEX,
   ACTIVATION_CODE_ALPHABET,
   LAGOS_TIMEZONE,

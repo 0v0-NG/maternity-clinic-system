@@ -233,7 +233,7 @@ export default function WalkInBookingModal({
       if (code === 'CONFLICT') {
         setRegError(
           serverMsg ||
-            'A patient with this phone number is already registered. Please search for her instead.'
+          'A patient with this phone number is already registered. Please search for her instead.'
         );
       } else if (code === 'CONSENT_REQUIRED') {
         setRegError('Patient verbal consent is required for staff registration.');
@@ -648,11 +648,10 @@ export default function WalkInBookingModal({
                         ].map((opt) => (
                           <label
                             key={opt.value}
-                            className={`flex items-center gap-2 px-3 py-2 rounded-lg border cursor-pointer text-xs font-semibold ${
-                              regIdType === opt.value
-                                ? 'border-primary-500 bg-primary-50 text-clinic-dark'
-                                : 'border-border bg-white text-body'
-                            }`}
+                            className={`flex items-center gap-2 px-3 py-2 rounded-lg border cursor-pointer text-xs font-semibold ${regIdType === opt.value
+                              ? 'border-primary-500 bg-primary-50 text-clinic-dark'
+                              : 'border-border bg-white text-body'
+                              }`}
                           >
                             <input
                               type="radio"
@@ -736,8 +735,9 @@ export default function WalkInBookingModal({
                       required
                     />
                     <span className="text-body font-medium leading-relaxed">
-                      The mother agrees to her and her baby&apos;s data being stored
-                      (NDPA 2023).
+                      I consent to my personal data, my baby&apos;s data and the health
+                      information recorded by clinic staff during my visits being stored and
+                      used for my care, in line with the Nigeria Data Protection Act 2023.
                     </span>
                   </label>
 

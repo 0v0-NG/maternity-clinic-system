@@ -682,7 +682,7 @@ To test cancellation and rescheduling rules, create an appointment far enough ah
      - Form blocks submission and prompts: *"Patient verbal consent is required for staff registration."*.
 5. **Duplicate Phone Test**:
    - Enter an already registered phone number (e.g. `+2340000000002` or `08012345678`).
-   - Tick the required consent checkbox: *"The mother agrees to her and her baby's data being stored (NDPA 2023)"*.
+   - Tick the required consent checkbox: *"I consent to my personal data, my baby's data and the health information recorded by clinic staff during my visits being stored and used for my care, in line with the Nigeria Data Protection Act 2023."*.
    - Click **Save**:
      - Backend returns 409 `CONFLICT`.
      - Friendly error displays: *"A patient with this phone number is already registered. Please search for her instead."*.
@@ -1132,3 +1132,25 @@ To test cancellation and rescheduling rules, create an appointment far enough ah
 2. In **Look up a mother**, search by ID number (`"Name, phone, NHIS, folder or ID number"`), select a verified mother, click **Issue activation code**, confirm, and verify the one-time dialog states: *"Give this code to the mother. It is shown only once and expires in 24 hours."*
 3. On `/login`, click **"Got a code from the clinic? Activate your account"** -> lands on `/activate`.
 4. Enter phone, 8-character code, new password, and confirm -> logs in and redirects to `/dashboard`. Submitting an expired, reused, wrong, or 5-times-failed code displays *"Invalid phone number or code"*.
+
+---
+
+## Step 10: Confidential Med. 88A Visit Records (`/staff` Clinic View)
+
+> **NOTE:** Use dummy test values only unless the clinic director has approved real clinical use.
+
+1. **Feature Switch Off (`VISIT_RECORDS_ENABLED=false`)**:
+   - Confirm `GET /api/clinic-info` returns `features.visitRecords: false`.
+   - Log in as Midwife (`+2340000000003`) or Doctor (`+2340000000002`) -> Clinic View at Antenatal Clinic shows no **Record visit**, **Edit record**, or **History** buttons.
+2. **Confidential Role Visibility (`VISIT_RECORDS_ENABLED=true`)**:
+   - Log in as Front Desk (`+2340000000004`), Admin (`+2340000000001`), or Mother -> verify zero visit record buttons, modals, or clinical fields appear anywhere on Front Desk, Admin, or Mother screens.
+   - Switch to **Postnatal Clinic** as Midwife/Doctor -> confirm zero visit record buttons appear.
+3. **Create, Edit & Follow-up Preselection (Antenatal Clinic, Midwife / Doctor)**:
+   - Switch to **Antenatal Clinic** with an appointment in `in_consultation` or `completed` status.
+   - Click **Record visit** -> verify confidential notice *"Visible only to midwives and doctors"* and Med. 88A labels in exact card order (*Height of Fundus, Presentation and Position, Presenting Part, Foetal Heart, P.B., Urine, Weight, H, Remarks, Ret.*).
+   - Attempt saving with no fields -> validation blocks submission. Enter a **Ret.** date before the appointment date -> rejected (*"Return date must not be before the appointment date."*).
+   - Enter dummy values + a valid future **Ret.** date and click **Save** -> confirmation offers **"Book follow-up on this date"**; clicking it opens the existing follow-up modal with that date preselected in `SlotPicker`.
+   - Re-check patient row: button updates to **Edit record**.
+4. **Patient Visit History Table**:
+   - Click **History** on a patient with no prior visits -> shows empty state (*"No visit records yet"*).
+   - Click **History** on the patient with saved visits -> renders the Med. 88A visit table columns (*Date, Height of Fundus, Presentation and Position, Presenting Part, Foetal Heart, P.B., Urine, Weight, H, Remarks, Ret., Initials*) ordered newest first.

@@ -21,9 +21,11 @@ import {
   ShieldAlert,
   Info,
   Plus,
+  FileText,
+  History,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { clinicAPI, appointmentAPI, queueAPI, motherAPI, clearAuthStorage } from '../../lib/api';
+import { clinicAPI, clinicInfoAPI, appointmentAPI, queueAPI, motherAPI, visitRecordAPI, clearAuthStorage } from '../../lib/api';
 import { getErrorMessage, getErrorCode } from '../../lib/errorMessages';
 import {
   formatDate,
@@ -40,6 +42,8 @@ import EmptyState from '../../components/ui/EmptyState';
 import SlotPicker from '../../components/clinic/SlotPicker';
 import WalkInBookingModal from '../../components/modals/WalkInBookingModal';
 import MotherLookupModal from '../../components/modals/MotherLookupModal';
+import VisitRecordModal from '../../components/modals/VisitRecordModal';
+import VisitHistoryModal from '../../components/modals/VisitHistoryModal';
 
 export default function StaffPortalPage() {
   const router = useRouter();
@@ -76,9 +80,17 @@ export default function StaffPortalPage() {
 
   // Follow-up Booking Dialog
   const [followUpAppt, setFollowUpAppt] = useState(null);
+  const [followUpInitialDate, setFollowUpInitialDate] = useState(null);
   const [selectedFollowUpSlot, setSelectedFollowUpSlot] = useState(null);
   const [isBookingFollowUp, setIsBookingFollowUp] = useState(false);
   const [followUpError, setFollowUpError] = useState(null);
+
+  // Confidential Med. 88A Visit Records (midwife & doctor only, when feature enabled & antenatal clinic)
+  const [visitRecordsEnabled, setVisitRecordsEnabled] = useState(false);
+  const [visitRecordAppt, setVisitRecordAppt] = useState(null);
+  const [visitHistoryTarget, setVisitHistoryTarget] = useState(null);
+  const [visitRecordsByAppt, setVisitRecordsByAppt] = useState({});
+  const checkedVisitApptIdsRef = useRef(new Set());
 
   // Walk-in booking & Mother Lookup Modals
   const [isWalkInModalOpen, setIsWalkInModalOpen] = useState(false);
@@ -150,6 +162,22 @@ export default function StaffPortalPage() {
       toast.error('Failed to load clinic options.');
     }
   };
+
+  useEffect(() => {
+    if (!authChecked) return;
+    if (currentUser?.role !== 'midwife' && currentUser?.role !== 'doctor') {
+      setVisitRecordsEnabled(false);
+      return;
+    }
+    clinicInfoAPI
+      .get()
+      .then((res) => {
+        setVisitRecordsEnabled(Boolean(res?.data?.data?.features?.visitRecords));
+      })
+      .catch(() => {
+        setVisitRecordsEnabled(false);
+      });
+  }, [authChecked, currentUser]);
 
   // 3. Load Data when Clinic or Date changes
   const loadData = useCallback(async (isSilent = false) => {
@@ -306,6 +334,7 @@ export default function StaffPortalPage() {
       await loadData(true);
 
       // Open follow-up modal
+      setFollowUpInitialDate(null);
       setFollowUpAppt(appt);
       setSelectedFollowUpSlot(null);
       setFollowUpError(null);
@@ -344,6 +373,7 @@ export default function StaffPortalPage() {
       await appointmentAPI.bookFollowUp(payload);
       toast.success('Follow-up appointment booked successfully.');
       setFollowUpAppt(null);
+      setFollowUpInitialDate(null);
       setSelectedFollowUpSlot(null);
       await loadData(true);
     } catch (err) {
@@ -465,6 +495,49 @@ export default function StaffPortalPage() {
     .filter((a) => a.status === 'booked')
     .sort((a, b) => (a.start_time || '').localeCompare(b.start_time || ''));
   const clinicCompleted = appointments.filter((a) => a.status === 'completed');
+
+  const isClinicalUser = currentUser?.role === 'midwife' || currentUser?.role === 'doctor';
+  const currentClinic = clinics.find((c) => c.id === selectedClinicId);
+  const canUseVisitRecords = Boolean(
+    visitRecordsEnabled &&
+      isClinicalUser &&
+      activeTab === 'clinic' &&
+      currentClinic?.has_visit_record
+  );
+
+  useEffect(() => {
+    if (!canUseVisitRecords) return;
+
+    const candidates = completedExpanded
+      ? [...clinicInConsultation, ...clinicCompleted]
+      : clinicInConsultation;
+
+    const unchecked = candidates.filter(
+      (appt) => appt?.id && !checkedVisitApptIdsRef.current.has(appt.id)
+    );
+    if (unchecked.length === 0) return;
+
+    unchecked.forEach((appt) => checkedVisitApptIdsRef.current.add(appt.id));
+
+    Promise.all(
+      unchecked.map((appt) =>
+        visitRecordAPI
+          .getByAppointment(appt.id)
+          .then((res) => ({ apptId: appt.id, record: res?.data?.data || null }))
+          .catch(() => null)
+      )
+    ).then((results) => {
+      const updates = {};
+      results.forEach((item) => {
+        if (item && item.apptId) {
+          updates[item.apptId] = item.record;
+        }
+      });
+      if (Object.keys(updates).length > 0) {
+        setVisitRecordsByAppt((prev) => ({ ...prev, ...updates }));
+      }
+    });
+  }, [canUseVisitRecords, appointments, completedExpanded]);
 
   // Role labels
   const roleDisplayNames = {
@@ -1157,9 +1230,37 @@ export default function StaffPortalPage() {
                               </div>
                             </div>
 
-                            <div className="bg-white rounded-xl p-3 border border-primary-200 text-xs text-body-muted flex items-center justify-between">
+                            <div className="bg-white rounded-xl p-3 border border-primary-200 text-xs text-body-muted flex flex-wrap items-center justify-between gap-2">
                               <span>Slot Time: {formatTimeRange(appt.start_time, appt.end_time)}</span>
-                              <span>Status only · No clinical notes recorded</span>
+                              {canUseVisitRecords ? (
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    onClick={() => setVisitRecordAppt(appt)}
+                                    className="h-8 px-3 text-xs font-bold gap-1 border-primary-300 text-primary-700 hover:bg-primary-50"
+                                  >
+                                    <FileText size={14} />
+                                    {visitRecordsByAppt[appt.id] ? 'Edit record' : 'Record visit'}
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    onClick={() =>
+                                      setVisitHistoryTarget({
+                                        motherId: appt.mother_id,
+                                        motherName: patientName,
+                                      })
+                                    }
+                                    className="h-8 px-3 text-xs font-semibold gap-1"
+                                  >
+                                    <History size={14} />
+                                    History
+                                  </Button>
+                                </div>
+                              ) : (
+                                <span>Status only · No clinical notes recorded</span>
+                              )}
                             </div>
                           </Card>
                         );
@@ -1203,12 +1304,28 @@ export default function StaffPortalPage() {
                               </div>
                             </div>
 
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
                               <StatusBadge
                                 status={appt.status}
                                 late_arrival={Boolean(appt.late_arrival)}
                                 size="small"
                               />
+                              {canUseVisitRecords && (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  onClick={() =>
+                                    setVisitHistoryTarget({
+                                      motherId: appt.mother_id,
+                                      motherName: patientName,
+                                    })
+                                  }
+                                  className="h-9 px-3 text-xs font-semibold gap-1"
+                                >
+                                  <History size={14} />
+                                  History
+                                </Button>
+                              )}
                               <Button
                                 type="button"
                                 variant="primary"
@@ -1255,7 +1372,25 @@ export default function StaffPortalPage() {
                                 Time: {formatTime12(appt.start_time)} · For: {formatWhoFor(appt.booking_type, appt.babies)}
                               </p>
                             </div>
-                            <StatusBadge status="booked" size="small" />
+                            <div className="flex items-center gap-2">
+                              {canUseVisitRecords && (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  onClick={() =>
+                                    setVisitHistoryTarget({
+                                      motherId: appt.mother_id,
+                                      motherName: patientName,
+                                    })
+                                  }
+                                  className="h-8 px-2.5 text-[11px] font-semibold gap-1"
+                                >
+                                  <History size={13} />
+                                  History
+                                </Button>
+                              )}
+                              <StatusBadge status="booked" size="small" />
+                            </div>
                           </Card>
                         );
                       })}
@@ -1290,7 +1425,7 @@ export default function StaffPortalPage() {
                             return (
                               <div
                                 key={appt.id}
-                                className="py-2.5 flex items-center justify-between text-xs"
+                                className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
                               >
                                 <div>
                                   <span className="font-bold text-body">{patientName}</span>
@@ -1298,7 +1433,36 @@ export default function StaffPortalPage() {
                                     Ticket: {appt.queue_number || '—'} · For: {formatWhoFor(appt.booking_type, appt.babies)}
                                   </span>
                                 </div>
-                                <StatusBadge status="completed" size="small" />
+                                <div className="flex flex-wrap items-center gap-2">
+                                  {canUseVisitRecords && (
+                                    <>
+                                      <Button
+                                        type="button"
+                                        variant="outline"
+                                        onClick={() => setVisitRecordAppt(appt)}
+                                        className="h-8 px-2.5 text-[11px] font-bold gap-1 border-primary-300 text-primary-700 hover:bg-primary-50"
+                                      >
+                                        <FileText size={13} />
+                                        {visitRecordsByAppt[appt.id] ? 'Edit record' : 'Record visit'}
+                                      </Button>
+                                      <Button
+                                        type="button"
+                                        variant="outline"
+                                        onClick={() =>
+                                          setVisitHistoryTarget({
+                                            motherId: appt.mother_id,
+                                            motherName: patientName,
+                                          })
+                                        }
+                                        className="h-8 px-2.5 text-[11px] font-semibold gap-1"
+                                      >
+                                        <History size={13} />
+                                        History
+                                      </Button>
+                                    </>
+                                  )}
+                                  <StatusBadge status="completed" size="small" />
+                                </div>
                               </div>
                             );
                           })}
@@ -1395,12 +1559,21 @@ export default function StaffPortalPage() {
               </div>
               <button
                 type="button"
-                onClick={() => setFollowUpAppt(null)}
+                onClick={() => {
+                  setFollowUpAppt(null);
+                  setFollowUpInitialDate(null);
+                }}
                 className="text-body-muted hover:text-body text-xs font-semibold p-1"
               >
                 ✕
               </button>
             </div>
+
+            {followUpInitialDate && (
+              <div className="text-xs text-primary-800 bg-primary-50 border border-primary-200 rounded-xl px-3 py-2 font-medium">
+                Return date preselected from visit record: <strong>{formatDate(followUpInitialDate)}</strong>
+              </div>
+            )}
 
             {followUpError && (
               <div className="text-xs text-status-emergency bg-red-50 border border-red-200 rounded-xl p-3 flex items-start gap-2">
@@ -1412,7 +1585,9 @@ export default function StaffPortalPage() {
             {/* Reusable SlotPicker with walk-in visibility for staff */}
             <div className="border border-border rounded-xl p-3.5 bg-clinic-50/50">
               <SlotPicker
+                key={`${followUpAppt.id}-${followUpInitialDate || 'default'}`}
                 clinicId={followUpAppt.clinic_id}
+                initialDate={followUpInitialDate}
                 allowWalkin={true}
                 selectedSlotId={selectedFollowUpSlot?.id}
                 onSelectSlot={(slot) => setSelectedFollowUpSlot(slot)}
@@ -1436,7 +1611,10 @@ export default function StaffPortalPage() {
                 type="button"
                 variant="outline"
                 disabled={isBookingFollowUp}
-                onClick={() => setFollowUpAppt(null)}
+                onClick={() => {
+                  setFollowUpAppt(null);
+                  setFollowUpInitialDate(null);
+                }}
                 className="px-5 text-xs h-10"
               >
                 Skip
@@ -1628,6 +1806,43 @@ export default function StaffPortalPage() {
             </div>
           </form>
         </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* DIALOG 7 & 8: Med. 88A Visit Record & History (Midwife / Doctor)    */}
+      {/* =================================================================== */}
+      {canUseVisitRecords && (
+        <>
+          <VisitRecordModal
+            isOpen={Boolean(visitRecordAppt)}
+            onClose={() => setVisitRecordAppt(null)}
+            appointment={visitRecordAppt}
+            existingRecord={visitRecordAppt ? visitRecordsByAppt[visitRecordAppt.id] || null : null}
+            onSaved={(savedRecord) => {
+              if (savedRecord?.appointment_id) {
+                checkedVisitApptIdsRef.current.add(savedRecord.appointment_id);
+                setVisitRecordsByAppt((prev) => ({
+                  ...prev,
+                  [savedRecord.appointment_id]: savedRecord,
+                }));
+              }
+            }}
+            onBookFollowUpOnDate={(appt, returnDate) => {
+              setVisitRecordAppt(null);
+              setFollowUpInitialDate(returnDate);
+              setFollowUpAppt(appt);
+              setSelectedFollowUpSlot(null);
+              setFollowUpError(null);
+            }}
+          />
+
+          <VisitHistoryModal
+            isOpen={Boolean(visitHistoryTarget)}
+            onClose={() => setVisitHistoryTarget(null)}
+            motherId={visitHistoryTarget?.motherId}
+            motherName={visitHistoryTarget?.motherName}
+          />
+        </>
       )}
     </div>
   );

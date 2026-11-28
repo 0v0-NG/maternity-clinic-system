@@ -142,6 +142,9 @@ When an access token expires, clients submit `{ "refreshToken": "<token>" }` to 
       }
     },
     "sessionNote": "Monday is registration day. Wednesday is immunisation, which this system does not cover.",
+    "features": {
+      "visitRecords": false
+    },
     "googleMapsUrl": "https://www.google.com/maps/search/?api=1&query=Inside+the+main+University+Health+Services+Clinic%2C+BUK+New+Site%2C+Rimin+Gata%2C+Gwarzo+Road%2C+Kano"
   }
 }
@@ -304,6 +307,7 @@ When an access token expires, clients submit `{ "refreshToken": "<token>" }` to 
       "name": "Antenatal Clinic",
       "slot_duration_min": 20,
       "walkin_reserve_pct": 0.2,
+      "has_visit_record": true,
       "created_at": "2026-11-21T08:55:55.141Z",
       "updated_at": "2026-11-21T08:55:55.141Z"
     },
@@ -312,6 +316,7 @@ When an access token expires, clients submit `{ "refreshToken": "<token>" }` to 
       "name": "Postnatal Clinic",
       "slot_duration_min": 30,
       "walkin_reserve_pct": 0.2,
+      "has_visit_record": false,
       "created_at": "2026-11-21T08:55:55.141Z",
       "updated_at": "2026-11-21T08:55:55.141Z"
     }
@@ -1222,6 +1227,46 @@ When an access token expires, clients submit `{ "refreshToken": "<token>" }` to 
 
 ---
 
+### Confidential Antenatal Visit Records (`/api/visit-records`)
+
+Feature-switched digital Med. 88A visit table controlled by `VISIT_RECORDS_ENABLED` (default `false`; returns `404 FEATURE_DISABLED` when disabled). Restricted strictly to `midwife` and `doctor` roles (`front_desk`, `admin`, and `mother` receive `403 FORBIDDEN`) for clinics with `has_visit_record: true`. Field labels and max lengths are defined in `backend/src/config/visitRecordFields.js` and mirrored in `frontend/src/config/visitRecordFields.js`:
+
+| Key | Label | Type | Max Length |
+|---|---|---|---|
+| `fundal_height` | Height of Fundus | text | 100 |
+| `presentation_position` | Presentation and Position | text | 100 |
+| `presenting_part` | Presenting Part | text | 100 |
+| `foetal_heart` | Foetal Heart | text | 100 |
+| `pb` | P.B. | text | 100 |
+| `urine` | Urine | text | 100 |
+| `weight` | Weight | text | 100 |
+| `h` | H | text | 100 |
+| `remarks` | Remarks | textarea | 500 |
+| `return_date` | Ret. | date (`YYYY-MM-DD`, `>= visit_date`) | — |
+
+#### `POST /api/visit-records`
+- **Role**: `midwife`, `doctor`
+- **Body**: `{ appointment_id, ...fields }` (appointment must exist, belong to a clinic with `has_visit_record: true`, have status `in_consultation` or `completed`, have no existing visit record (`409 CONFLICT` otherwise), and include at least one filled field; `return_date` must not be before the appointment date).
+- **Success Response (201 Created)**: `{ id, mother_id, appointment_id, visit_date, clinic_id, clinic_name, ...fields, recorded_by, updated_by, recorded_by_initials, created_at, updated_at }`.
+- **Audit Log**: `CREATE_VISIT_RECORD` (IDs and field names only; never values).
+
+#### `PUT /api/visit-records/:id`
+- **Role**: `midwife`, `doctor`
+- **Body**: Partial update of any Med. 88A fields (`return_date` validated `>= visit_date`; at least one field must remain filled).
+- **Success Response (200 OK)**: Updated visit record object.
+- **Audit Log**: `UPDATE_VISIT_RECORD` (`changedFields` field names only; never values).
+
+#### `GET /api/visit-records?mother_id=`
+- **Role**: `midwife`, `doctor`
+- **Query**: `mother_id` (required). Returns all visit records for the mother ordered newest first (`visit_date DESC, start_time DESC`), including `visit_date`, `clinic_name`, all Med. 88A fields, and `recorded_by_initials`.
+- **Audit Log**: `VIEW_VISIT_RECORDS` (`motherId` and `count` only).
+
+#### `GET /api/visit-records/by-appointment/:appointmentId`
+- **Role**: `midwife`, `doctor`
+- **Success Response (200 OK)**: Returns the visit record for `:appointmentId`, or `data: null` if none exists yet (`404 NOT_FOUND` if the appointment does not exist).
+
+---
+
 ## 4. Error Response Schema & Error Codes
 
 ### Standard Error Response Shape
@@ -1273,8 +1318,9 @@ For validation failures (`422 Unprocessable Entity`), an additional `errors` arr
 | `VALIDATION_ERROR` | 422 | Request body or query parameters failed validation checks (e.g. invalid phone format, password too short, missing consent). |
 | `UNAUTHORIZED` | 401 | Missing, malformed, or expired JWT bearer token; or invalid login credentials. |
 | `ACCOUNT_NOT_VERIFIED` | 403 | Mother account is `pending` or `rejected` ID verification and cannot book, reschedule, or receive follow-up appointments or activation codes until verified in person by the front desk. |
-| `FORBIDDEN` | 403 | Authenticated user lacks permission (e.g. mother accessing another mother's appointment, unverified phone login, front desk setting consultation status). |
-| `NOT_FOUND` | 404 | Requested route, clinic, slot, mother, baby, or appointment does not exist. |
+| `FORBIDDEN` | 403 | Authenticated user lacks permission (e.g. mother accessing another mother's appointment, unverified phone login, front desk/admin/mother accessing `/api/visit-records`, front desk setting consultation status). |
+| `FEATURE_DISABLED` | 404 | Feature switch (`VISIT_RECORDS_ENABLED`) is disabled (`false`), so visit-record endpoints return 404. |
+| `NOT_FOUND` | 404 | Requested route, clinic, slot, mother, baby, appointment, or visit record does not exist. |
 | `CONFLICT` | 409 | Duplicate phone number or student/staff ID number. |
 | `SLOT_TAKEN` | 409 | The slot has already been claimed by another patient (enforced by application lock and DB unique partial index). |
 | `OVERLAP` | 409 | The mother already holds another active appointment during the overlapping time window on that date. |
@@ -1355,6 +1401,10 @@ The tables below map every user screen action to its corresponding backend endpo
 | Return Patient to Waiting Area (`waiting`) | `PUT` | `/api/appointments/:id/status` | `midwife`, `doctor` |
 | Mark No-Show (after grace period) | `PUT` | `/api/appointments/:id/status` | `midwife`, `doctor` |
 | Book Follow-up Visit for Mother/Baby | `POST` | `/api/appointments/follow-up` | `midwife`, `doctor` |
+| Create Visit Record (Med. 88A, when enabled) | `POST` | `/api/visit-records` | `midwife`, `doctor` |
+| Update Visit Record (when enabled) | `PUT` | `/api/visit-records/:id` | `midwife`, `doctor` |
+| List Patient Visit History (when enabled) | `GET` | `/api/visit-records?mother_id=` | `midwife`, `doctor` |
+| Get Visit Record by Appointment (when enabled) | `GET` | `/api/visit-records/by-appointment/:appointmentId` | `midwife`, `doctor` |
 | View Mother Medical History & Babies | `GET` | `/api/mothers/:id` | `midwife`, `doctor` |
 
 ### Administrator (`admin`)
@@ -1443,8 +1493,8 @@ The backend is a stateless REST API designed to power web, mobile, and kiosk fro
    - **Mobile Applications (React Native / Flutter / Android / iOS)**:
      - Store the refresh token using platform-level secure storage (`Keychain` on iOS, `EncryptedSharedPreferences` / `Keystore` on Android).
 2. **Mandatory Consent Checkbox (NDPA 2023)**:
-   - Registration forms must present an explicit consent checkbox: *"I consent to the processing of my healthcare data and my baby's data in accordance with the Nigeria Data Protection Act (NDPA) 2023."*
-   - The frontend must ensure `consent: true` is included in the registration payload.
+   - Registration forms and front-desk consent confirmations must present: *"I consent to my personal data, my baby's data and the health information recorded by clinic staff during my visits being stored and used for my care, in line with the Nigeria Data Protection Act 2023."*
+   - The frontend must ensure `consent: true` (or `consent_confirmed: true` at desk) is included in the registration payload.
 3. **Queue Polling & Auto-Refresh**:
    - Live waiting room displays and mother queue status screens should poll `GET /api/queue/today/:clinicId` and `GET /api/queue/position/:appointmentId` (recommended interval: 15–30 seconds) or provide a manual "Refresh Queue" control.
 4. **Late Badge Indicator**:
@@ -1464,7 +1514,8 @@ The backend is a stateless REST API designed to power web, mobile, and kiosk fro
      - `NO_SHOW_TOO_EARLY`: *"Cannot mark as no-show until the late-arrival grace period (30 minutes) has passed."*
      - `ACCOUNT_NOT_VERIFIED`: *"Your account is waiting for verification. Please bring your student or staff ID card to the clinic registration desk."*
      - `INVALID_ACTIVATION`: *"Invalid phone number or code"*
-     - `FORBIDDEN`: *"You do not have permission to perform this action."*
+     - `FEATURE_DISABLED`: *"Visit records are currently disabled at this clinic."*
+     - `FORBIDDEN`: *"You do not have permission to do this."*
 
 
 ---

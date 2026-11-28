@@ -2,8 +2,20 @@
 
 import { useState, useEffect, forwardRef, useImperativeHandle } from 'react';
 import { clinicAPI } from '../../lib/api';
-import { getNextDays, formatTime12 } from '../../lib/dateTime';
+import { getNextDays, formatTime12, getLagosToday } from '../../lib/dateTime';
 import Skeleton from '../ui/Skeleton';
+
+function buildDatePill(isoDate, todayStr) {
+  const dt = new Date(`${isoDate}T12:00:00Z`);
+  const weekday = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Lagos', weekday: 'short' }).format(dt);
+  const dayMonth = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Lagos', day: 'numeric', month: 'short' }).format(dt);
+  return {
+    date: isoDate,
+    weekday,
+    dayMonth,
+    isToday: isoDate === todayStr,
+  };
+}
 
 const SlotPicker = forwardRef(function SlotPicker(
   {
@@ -18,11 +30,23 @@ const SlotPicker = forwardRef(function SlotPicker(
   },
   ref
 ) {
-  const dates = getNextDays(14);
+  const baseDates = getNextDays(14);
+  const todayStr = getLagosToday();
+  const hasCustomInitialDate =
+    Boolean(initialDate) &&
+    /^\d{4}-\d{2}-\d{2}$/.test(initialDate) &&
+    !baseDates.some((d) => d.date === initialDate);
+  const dates = hasCustomInitialDate ? [buildDatePill(initialDate, todayStr), ...baseDates] : baseDates;
   const [selectedDate, setSelectedDate] = useState(initialDate || dates[0]?.date);
   const [slots, setSlots] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+
+  useEffect(() => {
+    if (initialDate) {
+      setSelectedDate(initialDate);
+    }
+  }, [initialDate]);
 
   const loadSlots = async (cid, dateStr) => {
     if (!cid || !dateStr) return;
@@ -82,11 +106,10 @@ const SlotPicker = forwardRef(function SlotPicker(
                 key={d.date}
                 type="button"
                 onClick={() => handleDateClick(d.date)}
-                className={`flex-shrink-0 flex flex-col items-center justify-center px-3 py-2 rounded-xl border text-xs transition-colors min-w-[70px] ${
-                  isSelected
-                    ? 'bg-primary-500 text-white border-primary-500 font-bold shadow-sm'
-                    : 'bg-white text-body border-border hover:border-primary-300 hover:bg-clinic-50 font-medium'
-                }`}
+                className={`flex-shrink-0 flex flex-col items-center justify-center px-3 py-2 rounded-xl border text-xs transition-colors min-w-[70px] ${isSelected
+                  ? 'bg-primary-500 text-white border-primary-500 font-bold shadow-sm'
+                  : 'bg-white text-body border-border hover:border-primary-300 hover:bg-clinic-50 font-medium'
+                  }`}
               >
                 <span className="uppercase text-[10px] tracking-wide opacity-80">
                   {d.isToday ? 'Today' : d.weekday}
@@ -128,11 +151,10 @@ const SlotPicker = forwardRef(function SlotPicker(
                   key={slot.id}
                   type="button"
                   onClick={() => onSelectSlot && onSelectSlot(slot)}
-                  className={`h-11 px-3 rounded-xl border text-xs font-medium flex items-center justify-center transition-all ${
-                    isSelected
-                      ? 'bg-primary-500 text-white border-primary-500 font-bold shadow-sm ring-2 ring-primary-300'
-                      : 'bg-white text-clinic-dark border-primary-200 hover:border-primary-500 hover:bg-primary-50'
-                  }`}
+                  className={`h-11 px-3 rounded-xl border text-xs font-medium flex items-center justify-center transition-all ${isSelected
+                    ? 'bg-primary-500 text-white border-primary-500 font-bold shadow-sm ring-2 ring-primary-300'
+                    : 'bg-white text-clinic-dark border-primary-200 hover:border-primary-500 hover:bg-primary-50'
+                    }`}
                 >
                   {formattedTime}
                   {slot.is_walkin && (

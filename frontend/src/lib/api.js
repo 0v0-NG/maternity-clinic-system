@@ -182,6 +182,14 @@ export const queueAPI = {
   getPosition: (appointmentId) => api.get(`/queue/position/${appointmentId}`),
 };
 
+// --- Visit Records (Midwife / Doctor only when enabled) ---
+export const visitRecordAPI = {
+  create: (data) => api.post('/visit-records', data),
+  update: (id, data) => api.put(`/visit-records/${id}`, data),
+  listByMother: (motherId) => api.get('/visit-records', { params: { mother_id: motherId } }),
+  getByAppointment: (appointmentId) => api.get(`/visit-records/by-appointment/${appointmentId}`),
+};
+
 // --- Admin ---
 export const adminAPI = {
   getAppointmentReport: (params) => api.get('/admin/reports/appointments', { params }),

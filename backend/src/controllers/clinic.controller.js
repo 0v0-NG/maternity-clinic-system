@@ -2,6 +2,14 @@ const db = require('../config/database');
 const { generateId, getLagosToday, parseLagosDateTime } = require('../utils/helpers');
 const { AppError } = require('../middleware/errorHandler');
 
+const normalizeClinic = (clinic) =>
+  clinic
+    ? {
+        ...clinic,
+        has_visit_record: Boolean(clinic.has_visit_record),
+      }
+    : clinic;
+
 /**
  * List all clinics.
  * GET /api/clinics
@@ -9,7 +17,7 @@ const { AppError } = require('../middleware/errorHandler');
 const listClinics = async (req, res, next) => {
   try {
     const clinics = await db('clinics').select('*').orderBy('name');
-    res.json({ success: true, data: clinics });
+    res.json({ success: true, data: clinics.map(normalizeClinic) });
   } catch (error) {
     next(error);
   }
@@ -30,7 +38,7 @@ const getClinic = async (req, res, next) => {
       .where('clinic_staff.clinic_id', req.params.id)
       .select('staff.id', 'staff.name', 'staff.role');
 
-    res.json({ success: true, data: { ...clinic, staff } });
+    res.json({ success: true, data: { ...normalizeClinic(clinic), staff } });
   } catch (error) {
     next(error);
   }
@@ -42,7 +50,10 @@ const getClinic = async (req, res, next) => {
  */
 const createClinic = async (req, res, next) => {
   try {
-    const { name, slot_duration_min, walkin_reserve_pct } = req.body;
+    const { name, slot_duration_min, walkin_reserve_pct, has_visit_record } = req.body;
+    const isAnte = typeof name === 'string' && name.toLowerCase().includes('ante');
+    const resolvedHasVisitRecord =
+      has_visit_record !== undefined ? Boolean(has_visit_record) : isAnte;
 
     const id = generateId();
     await db('clinics')
@@ -51,6 +62,7 @@ const createClinic = async (req, res, next) => {
         name,
         slot_duration_min: slot_duration_min || 20,
         walkin_reserve_pct: walkin_reserve_pct || 0.2,
+        has_visit_record: resolvedHasVisitRecord,
         created_at: new Date(),
       });
     const clinic = await db('clinics').where('id', id).first();
@@ -58,7 +70,7 @@ const createClinic = async (req, res, next) => {
     res.status(201).json({
       success: true,
       message: 'Clinic created.',
-      data: clinic,
+      data: normalizeClinic(clinic),
     });
   } catch (error) {
     next(error);
@@ -81,7 +93,7 @@ const updateClinic = async (req, res, next) => {
 
     if (!clinic) throw new AppError('Clinic not found.', 404);
 
-    res.json({ success: true, message: 'Clinic updated.', data: clinic });
+    res.json({ success: true, message: 'Clinic updated.', data: normalizeClinic(clinic) });
   } catch (error) {
     next(error);
   }

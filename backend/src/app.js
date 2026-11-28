@@ -15,6 +15,7 @@ const clinicRoutes = require('./routes/clinic.routes');
 const appointmentRoutes = require('./routes/appointment.routes');
 const queueRoutes = require('./routes/queue.routes');
 const adminRoutes = require('./routes/admin.routes');
+const visitRecordRoutes = require('./routes/visitRecord.routes');
 
 const app = express();
 
@@ -75,6 +76,7 @@ app.use('/api/clinics', clinicRoutes);
 app.use('/api/appointments', appointmentRoutes);
 app.use('/api/queue', queueRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api/visit-records', visitRecordRoutes);
 
 // --- Emergency Notice ---
 app.get('/api/emergency-notice', (req, res) => {
@@ -102,6 +104,9 @@ app.get('/api/clinic-info', async (req, res, next) => {
       success: true,
       data: {
         ...clinicInfo,
+        features: {
+          visitRecords: config.visitRecordsEnabled,
+        },
         clinicDaysAndHours: {
           antenatal: {
             ...clinicInfo.clinicDaysAndHours.antenatal,

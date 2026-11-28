@@ -10,6 +10,7 @@ export const errorMessages = {
   DUPLICATE_ID:
     'An account with this number already exists. Please visit the clinic registration desk.',
   FORBIDDEN: 'You do not have permission to do this.',
+  FEATURE_DISABLED: 'Visit records are currently disabled at this clinic.',
   NOT_FOUND: 'The item you are looking for could not be found.',
   CONFLICT: 'A patient with this phone number is already registered. Please search for her instead.',
   CONSENT_REQUIRED: 'Patient verbal consent is required for staff registration.',
@@ -47,6 +48,9 @@ export function getErrorMessage(error, fallback = 'Something went wrong. Please 
       return errorMessages.DUPLICATE_ID;
     }
     if (serverMsg.includes('ID number')) {
+      return serverMsg;
+    }
+    if (serverMsg.includes('visit record')) {
       return serverMsg;
     }
     if (serverMsg.includes('phone number already exists')) {

@@ -60,7 +60,7 @@ DB_SSL=false
 # Verify database connection without exposing secrets
 npm run db:check
 
-# Run schema migrations (creates all 11 tables)
+# Run schema migrations (creates all 12 tables)
 npm run migrate
 
 # Run initial seed data (clinics, default staff accounts)
@@ -160,6 +160,26 @@ The backend supports zero-downtime engine toggling:
    ```
 2. Verify with `npm run db:check`.
 3. Restart backend with `npm start`.
+
+---
+
+### Feature Switch: Confidential Antenatal Visit Records (`VISIT_RECORDS_ENABLED`)
+
+In `backend/.env`, `VISIT_RECORDS_ENABLED` defaults to `false`:
+```env
+VISIT_RECORDS_ENABLED=false
+```
+- When `false` (default): `/api/clinic-info` returns `features: { visitRecords: false }`, every `/api/visit-records` endpoint returns `404 FEATURE_DISABLED`, and the frontend hides all clinical visit record controls.
+- When `true`: `/api/clinic-info` returns `features: { visitRecords: true }`, and **midwives and doctors only** can record and review Med. 88A visit-table entries for clinics where `clinics.has_visit_record = true` (antenatal clinic). Mothers, front desk staff, and administrators remain blocked (`403 FORBIDDEN`).
+
+---
+
+## Data Protection
+
+> **Dummy data only until the clinic director approves real use.** Keep `VISIT_RECORDS_ENABLED=false` unless real-use sign-off has been granted, and use synthetic dummy patient/visit values in tests and development environments (visit records are never added to seed files).
+
+- Registration and desk-registration confirm mother consent under the Nigeria Data Protection Act 2023 covering personal data, baby data, and health information recorded by clinic staff during visits.
+- Clinical visit records are confidential (`midwife` and `doctor` roles only), are omitted from all non-visit endpoints (`/appointments`, `/mothers`, `/queue`, `/admin`), and audit logs record action metadata, field names, and counts only — never clinical field values or console dumps.
 
 ---
 

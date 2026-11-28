@@ -287,6 +287,7 @@ describe('Auth Endpoints', () => {
       expect(res.body.data.clinicDaysAndHours.antenatal.slotDurationMinutes).toBe(25);
       expect(res.body.data.clinicDaysAndHours.postnatal.slotDurationMinutes).toBe(35);
       expect(res.body.data.emergencyUnitNumber).toBeUndefined();
+      expect(res.body.data.features).toEqual({ visitRecords: false });
       expect(res.body.data.googleMapsUrl).toContain('https://www.google.com/maps/search/');
 
       await db('clinics').whereIn('id', [ancId, pncId]).del();

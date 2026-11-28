@@ -7,6 +7,7 @@ const { v4: uuidv4 } = require('uuid');
 exports.seed = async function (knex) {
   // Clear existing data (in reverse dependency order)
   await knex('audit_logs').del();
+  await knex('visit_records').del();
   await knex('appointment_babies').del();
   await knex('appointments').del();
   await knex('schedule_slots').del();
@@ -23,8 +24,20 @@ exports.seed = async function (knex) {
   const pncClinicId = uuidv4();
 
   await knex('clinics').insert([
-    { id: ancClinicId, name: 'Antenatal Clinic', slot_duration_min: 20, walkin_reserve_pct: 0.2 },
-    { id: pncClinicId, name: 'Postnatal Clinic', slot_duration_min: 30, walkin_reserve_pct: 0.2 },
+    {
+      id: ancClinicId,
+      name: 'Antenatal Clinic',
+      slot_duration_min: 20,
+      walkin_reserve_pct: 0.2,
+      has_visit_record: true,
+    },
+    {
+      id: pncClinicId,
+      name: 'Postnatal Clinic',
+      slot_duration_min: 30,
+      walkin_reserve_pct: 0.2,
+      has_visit_record: false,
+    },
   ]);
 
   // --- Staff ---
