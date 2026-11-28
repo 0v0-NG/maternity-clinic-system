@@ -21,6 +21,7 @@ import { motherAPI, babyAPI, clearAuthStorage } from '../../lib/api';
 import { getErrorMessage } from '../../lib/errorMessages';
 import { formatDate, getLagosToday } from '../../lib/dateTime';
 import EmergencyNotice from '../../components/clinic/EmergencyNotice';
+import VerificationBanner, { VerificationStatusBadge } from '../../components/clinic/VerificationBanner';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import Skeleton from '../../components/ui/Skeleton';
@@ -35,6 +36,10 @@ export default function ProfilePage() {
     phone: '',
     hospital_id: '',
     hmo_number: '',
+    id_type: '',
+    id_number: '',
+    verification_status: 'pending',
+    verification_note: null,
   });
   const [babies, setBabies] = useState([]);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
@@ -101,6 +106,10 @@ export default function ProfilePage() {
           phone: data.phone || '',
           hospital_id: data.hospital_id || '',
           hmo_number: data.hmo_number || '',
+          id_type: data.id_type || '',
+          id_number: data.id_number || '',
+          verification_status: data.verification_status || 'pending',
+          verification_note: data.verification_note || null,
         });
         setBabies(data.babies || []);
       }
@@ -146,7 +155,7 @@ export default function ProfilePage() {
             parsed.name = updated.name;
             localStorage.setItem('user', JSON.stringify(parsed));
           }
-        } catch {}
+        } catch { }
       }
       toast.success('Profile updated successfully!');
     } catch (err) {
@@ -301,22 +310,32 @@ export default function ProfilePage() {
           </div>
         ) : (
           <>
+            {profile.verification_status !== 'verified' && (
+              <VerificationBanner
+                status={profile.verification_status}
+                note={profile.verification_note}
+              />
+            )}
+
             {/* ------------------------------------------------------------- */}
             {/* SECTION 1: Mother Details Form                                 */}
             {/* ------------------------------------------------------------- */}
             <Card className="p-5 space-y-4 shadow-sm border-primary-200">
-              <div className="flex items-center gap-2.5 border-b border-border pb-3">
-                <div className="w-8 h-8 rounded-lg bg-primary-100 text-primary-700 flex items-center justify-center flex-shrink-0">
-                  <User size={18} />
+              <div className="flex items-center justify-between gap-2 border-b border-border pb-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-lg bg-primary-100 text-primary-700 flex items-center justify-center flex-shrink-0">
+                    <User size={18} />
+                  </div>
+                  <div>
+                    <h2 className="text-base font-bold text-clinic-dark">
+                      Mother&apos;s Information
+                    </h2>
+                    <p className="text-[11px] text-body-muted">
+                      Update your hospital folder details
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <h2 className="text-base font-bold text-clinic-dark">
-                    Mother's Information
-                  </h2>
-                  <p className="text-[11px] text-body-muted">
-                    Update your hospital folder details
-                  </p>
-                </div>
+                <VerificationStatusBadge status={profile.verification_status} />
               </div>
 
               <form onSubmit={handleUpdateProfile} className="space-y-3.5">
@@ -351,6 +370,43 @@ export default function ProfilePage() {
                     Your registered mobile number is verified for login and SMS reminders.
                   </span>
                 </div>
+
+                {/* University ID Type & ID Number (Read Only) */}
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-xs font-semibold text-body mb-1">
+                      ID Type
+                    </label>
+                    <input
+                      type="text"
+                      value={
+                        profile.id_type === 'staff'
+                          ? 'Staff'
+                          : profile.id_type === 'student'
+                            ? 'Student'
+                            : 'Not specified'
+                      }
+                      disabled
+                      aria-readonly="true"
+                      className="w-full text-xs px-3 py-2.5 border border-border rounded-xl bg-clinic-50 text-body-muted cursor-not-allowed"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-body mb-1">
+                      {profile.id_type === 'staff' ? 'Staff number' : 'Student reg. number'}
+                    </label>
+                    <input
+                      type="text"
+                      value={profile.id_number || 'Not specified'}
+                      disabled
+                      aria-readonly="true"
+                      className="w-full text-xs px-3 py-2.5 border border-border rounded-xl bg-clinic-50 text-body-muted cursor-not-allowed"
+                    />
+                  </div>
+                </div>
+                <p className="text-[10px] text-body-muted -mt-2">
+                  ID type and ID number can only be verified or updated in person at the clinic registration desk.
+                </p>
 
                 {/* Hospital ID & NHIS number */}
                 <div className="grid grid-cols-2 gap-2.5">

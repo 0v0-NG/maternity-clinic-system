@@ -23,7 +23,14 @@ describe('Auth Endpoints', () => {
     it('should return 422 when password is too short', async () => {
       const res = await request(app)
         .post('/api/auth/register')
-        .send({ phone: '08012345678', name: 'Test', password: '123', consent: true });
+        .send({
+          phone: '08012345678',
+          name: 'Test',
+          id_type: 'student',
+          id_number: 'BUK/20/SWE/1001',
+          password: '123',
+          consent: true,
+        });
 
       expect(res.statusCode).toBe(422);
       expect(res.body.error.code).toBe('VALIDATION_ERROR');
@@ -32,7 +39,13 @@ describe('Auth Endpoints', () => {
     it('should return 422 when consent is missing or false', async () => {
       const res = await request(app)
         .post('/api/auth/register')
-        .send({ phone: '08012345678', name: 'Test', password: 'password123' });
+        .send({
+          phone: '08012345678',
+          name: 'Test',
+          id_type: 'student',
+          id_number: 'BUK/20/SWE/1002',
+          password: 'password123',
+        });
 
       expect(res.statusCode).toBe(422);
       expect(res.body.error.code).toBe('VALIDATION_ERROR');
@@ -44,6 +57,8 @@ describe('Auth Endpoints', () => {
         .send({
           phone: '08012345678',
           name: 'Long Hospital ID Mother',
+          id_type: 'student',
+          id_number: 'BUK/20/SWE/1003',
           password: 'password123',
           consent: true,
           hospital_id: 'H'.repeat(51),
@@ -59,6 +74,8 @@ describe('Auth Endpoints', () => {
         .send({
           phone: '08012345678',
           name: 'Long HMO Mother',
+          id_type: 'staff',
+          id_number: 'BUK-STF-1004',
           password: 'password123',
           consent: true,
           hmo_number: 'H'.repeat(51),
@@ -68,13 +85,16 @@ describe('Auth Endpoints', () => {
       expect(res.body.error.code).toBe('VALIDATION_ERROR');
     });
 
-    it('should register mother with optional hospital_id and hmo_number, trimming strings and saving to DB', async () => {
+    it('should register mother with optional hospital_id and hmo_number, trimming strings and saving to DB as pending', async () => {
       const testPhone = `080${Math.floor(10000000 + Math.random() * 90000000)}`;
+      const testIdNum = `BUK/20/SWE/${Math.floor(1000 + Math.random() * 9000)}`;
       const res = await request(app)
         .post('/api/auth/register')
         .send({
           phone: testPhone,
           name: 'Hospital HMO Mother',
+          id_type: 'student',
+          id_number: testIdNum,
           password: 'password123',
           consent: true,
           hospital_id: '  HOSP-TEST-001  ',
@@ -89,15 +109,21 @@ describe('Auth Endpoints', () => {
       expect(mother).toBeDefined();
       expect(mother.hospital_id).toBe('HOSP-TEST-001');
       expect(mother.hmo_number).toBe('HMO-TEST-002');
+      expect(mother.id_type).toBe('student');
+      expect(mother.id_number).toBe(testIdNum);
+      expect(mother.verification_status).toBe('pending');
     });
 
     it('should convert empty strings for hospital_id and hmo_number to null in DB', async () => {
       const testPhone = `080${Math.floor(10000000 + Math.random() * 90000000)}`;
+      const testIdNum = `BUK-STF-${Math.floor(1000 + Math.random() * 9000)}`;
       const res = await request(app)
         .post('/api/auth/register')
         .send({
           phone: testPhone,
           name: 'Empty Optional Mother',
+          id_type: 'staff',
+          id_number: testIdNum,
           password: 'password123',
           consent: true,
           hospital_id: '   ',
@@ -115,11 +141,14 @@ describe('Auth Endpoints', () => {
   describe('POST /api/auth/verify-otp', () => {
     it('should verify OTP and return token, refreshToken, and user object matching login response shape', async () => {
       const testPhone = `080${Math.floor(10000000 + Math.random() * 90000000)}`;
+      const testIdNum = `CST/21/SWE/${Math.floor(1000 + Math.random() * 9000)}`;
       const regRes = await request(app)
         .post('/api/auth/register')
         .send({
           phone: testPhone,
           name: 'Verify Full Shape Mother',
+          id_type: 'student',
+          id_number: testIdNum,
           password: 'password123',
           consent: true,
           hospital_id: 'HOSP-VERIFY-01',
@@ -149,6 +178,10 @@ describe('Auth Endpoints', () => {
         phone: testPhone.replace(/^0/, '+234'),
         role: 'mother',
         is_verified: true,
+        verification_status: 'pending',
+        id_type: 'student',
+        id_number: testIdNum,
+        verification_note: null,
       });
 
       const updated = await db('mothers').where('id', motherId).first();
@@ -159,11 +192,14 @@ describe('Auth Endpoints', () => {
   describe('PUT /api/mothers/profile', () => {
     it('should return created_at along with updated fields', async () => {
       const testPhone = `080${Math.floor(10000000 + Math.random() * 90000000)}`;
+      const testIdNum = `CST/21/CSC/${Math.floor(1000 + Math.random() * 9000)}`;
       const regRes = await request(app)
         .post('/api/auth/register')
         .send({
           phone: testPhone,
           name: 'Profile Mother',
+          id_type: 'student',
+          id_number: testIdNum,
           password: 'password123',
           consent: true,
         });

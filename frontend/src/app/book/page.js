@@ -16,7 +16,7 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { clinicAPI, appointmentAPI, babyAPI } from '../../lib/api';
+import { clinicAPI, appointmentAPI, babyAPI, motherAPI } from '../../lib/api';
 import { getErrorMessage, getErrorCode } from '../../lib/errorMessages';
 import {
   formatDate,
@@ -25,6 +25,7 @@ import {
   getLagosToday,
 } from '../../lib/dateTime';
 import EmergencyNotice from '../../components/clinic/EmergencyNotice';
+import VerificationBanner, { getVerificationNotice } from '../../components/clinic/VerificationBanner';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import Skeleton from '../../components/ui/Skeleton';
@@ -51,6 +52,8 @@ export default function BookAppointmentPage() {
 
   // Loading & Submission states
   const [loadingInitial, setLoadingInitial] = useState(true);
+  const [verificationStatus, setVerificationStatus] = useState('verified');
+  const [verificationNote, setVerificationNote] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [bookingError, setBookingError] = useState('');
   const [createdAppointment, setCreatedAppointment] = useState(null);
@@ -99,12 +102,19 @@ export default function BookAppointmentPage() {
   const loadInitialData = async () => {
     setLoadingInitial(true);
     try {
-      const [clinicsRes, babiesRes] = await Promise.all([
+      const [clinicsRes, babiesRes, profileRes] = await Promise.all([
         clinicAPI.list(),
         babyAPI.list().catch(() => ({ data: { data: [] } })),
+        motherAPI.getProfile().catch(() => null),
       ]);
       const clinicsData = clinicsRes?.data?.data || [];
       const babiesData = babiesRes?.data?.data || [];
+      const profileData = profileRes?.data?.data;
+
+      if (profileData) {
+        setVerificationStatus(profileData.verification_status || 'pending');
+        setVerificationNote(profileData.verification_note || null);
+      }
 
       setClinics(clinicsData);
       setBabies(babiesData);
@@ -119,6 +129,9 @@ export default function BookAppointmentPage() {
       setLoadingInitial(false);
     }
   };
+
+  const isVerifiedAccount = verificationStatus === 'verified';
+  const verificationNotice = getVerificationNotice(verificationStatus, verificationNote);
 
   // Determine clinic type
   const isAntenatal = selectedClinic?.name?.toLowerCase().includes('antenatal');
@@ -401,6 +414,24 @@ export default function BookAppointmentPage() {
             <Skeleton height={80} className="w-full rounded-xl" />
             <Skeleton height={80} className="w-full rounded-xl" />
           </div>
+        ) : !isVerifiedAccount ? (
+          <Card className="p-5 space-y-4">
+            <VerificationBanner status={verificationStatus} note={verificationNote} />
+            <Button
+              type="button"
+              variant="primary"
+              disabled={true}
+              title={verificationNotice || ''}
+              className="w-full text-sm"
+            >
+              Booking Disabled Pending Verification
+            </Button>
+            <Link href="/dashboard" className="block">
+              <Button variant="outline" className="w-full text-xs">
+                Back to Home
+              </Button>
+            </Link>
+          </Card>
         ) : (
           <>
             {/* ========================================================= */}
@@ -421,11 +452,10 @@ export default function BookAppointmentPage() {
                           key={clinic.id}
                           type="button"
                           onClick={() => handleSelectClinic(clinic)}
-                          className={`w-full text-left p-4 rounded-xl border transition-all ${
-                            isSelected
+                          className={`w-full text-left p-4 rounded-xl border transition-all ${isSelected
                               ? 'border-primary-500 bg-primary-50/50 ring-2 ring-primary-500 shadow-sm'
                               : 'bg-white border-border hover:border-primary-300 hover:bg-clinic-50'
-                          }`}
+                            }`}
                         >
                           <div className="flex items-start justify-between">
                             <div>
@@ -437,11 +467,10 @@ export default function BookAppointmentPage() {
                               </p>
                             </div>
                             <div
-                              className={`w-5 h-5 rounded-full border flex items-center justify-center mt-0.5 ${
-                                isSelected
+                              className={`w-5 h-5 rounded-full border flex items-center justify-center mt-0.5 ${isSelected
                                   ? 'border-primary-500 bg-primary-500 text-white'
                                   : 'border-gray-300 bg-white'
-                              }`}
+                                }`}
                             >
                               {isSelected && <div className="w-2 h-2 rounded-full bg-white" />}
                             </div>
@@ -484,11 +513,10 @@ export default function BookAppointmentPage() {
                                 key={id}
                                 type="button"
                                 onClick={() => setBookingType(id)}
-                                className={`flex flex-col items-center justify-center py-3 px-2 rounded-xl border text-xs font-semibold transition-all ${
-                                  isSelected
+                                className={`flex flex-col items-center justify-center py-3 px-2 rounded-xl border text-xs font-semibold transition-all ${isSelected
                                     ? 'bg-primary-500 text-white border-primary-500 shadow-sm'
                                     : 'bg-white text-body border-border hover:border-primary-300'
-                                }`}
+                                  }`}
                               >
                                 <Icon size={20} className="mb-1" />
                                 <span>{label}</span>
@@ -514,11 +542,10 @@ export default function BookAppointmentPage() {
                                   return (
                                     <label
                                       key={baby.id}
-                                      className={`flex items-center justify-between p-3 rounded-xl border cursor-pointer transition-colors ${
-                                        isChecked
+                                      className={`flex items-center justify-between p-3 rounded-xl border cursor-pointer transition-colors ${isChecked
                                           ? 'border-primary-500 bg-primary-50/40 font-semibold'
                                           : 'border-border bg-white hover:bg-clinic-50'
-                                      }`}
+                                        }`}
                                     >
                                       <div className="flex items-center gap-3">
                                         <input

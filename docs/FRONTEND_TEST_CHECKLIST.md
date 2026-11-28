@@ -1105,3 +1105,30 @@ To test cancellation and rescheduling rules, create an appointment far enough ah
      - Clicking the button opens the configured project console in a new tab (`target="_blank" rel="noopener noreferrer"`).
    - **Safety Fallback Verification**:
      - If `NEXT_PUBLIC_NEON_CONSOLE_URL` is empty, unset, contains credentials, or points to another domain, the button will not render.
+
+
+---
+
+## Step 9: Student/Staff ID Verification & Account Activation (`/register`, `/activate`, `/staff`)
+
+### 9.1 Self-Registration with Student/Staff ID (`/register`)
+1. Open `/register`.
+2. Select radio **"I am a: Student"** -> verify label shows **"Student registration number"**; toggle **"Staff"** -> verify label changes to **"Staff number"**.
+3. Enter a valid 3–30 character ID (`[A-Za-z0-9/-]`), complete phone, password, consent, and 6-digit OTP verification.
+4. **Pending Banner & Disabled Booking**:
+   - After login/OTP, `/dashboard` and `/profile` display the amber banner: *"Your account is waiting for verification. Please bring your student or staff ID card to the clinic registration desk."*
+   - Book and Reschedule buttons are disabled with that explanation; `/profile` shows a **Pending Verification** badge and read-only **ID Type** and **ID Number** fields.
+5. **Duplicate ID Check**:
+   - Attempt registering another account with the same ID number -> returns `409 CONFLICT` and displays: *"An account with this number already exists. Please visit the clinic registration desk."*
+
+### 9.2 Front Desk Pending Verifications & Rejection (`/staff`)
+1. Log in as Front Desk (`+2340000000004`) or Admin (`+2340000000001`) and open `/staff`.
+2. In **Pending verifications** (with count badge), locate the pending mother card showing name, phone, ID type, ID number, NHIS number, and registered date.
+3. Click **Reject**, enter a reason (3–200 chars), and confirm -> mother's `/dashboard` & `/profile` display the rejection banner and keep booking/rescheduling disabled.
+4. Click **Verify**, tick **"I have checked the original ID card"**, and confirm -> mother can now book and reschedule normally.
+
+### 9.3 Desk Registration, Activation Code Issuance & `/activate`
+1. In Walk-in Booking Wizard -> **Register new mother**, choose **Student** or **Staff**, enter the ID number, tick **"I checked the original ID"**, tick NDPA consent, and save -> mother is created `verified`.
+2. In **Look up a mother**, search by ID number (`"Name, phone, NHIS, folder or ID number"`), select a verified mother, click **Issue activation code**, confirm, and verify the one-time dialog states: *"Give this code to the mother. It is shown only once and expires in 24 hours."*
+3. On `/login`, click **"Got a code from the clinic? Activate your account"** -> lands on `/activate`.
+4. Enter phone, 8-character code, new password, and confirm -> logs in and redirects to `/dashboard`. Submitting an expired, reused, wrong, or 5-times-failed code displays *"Invalid phone number or code"*.

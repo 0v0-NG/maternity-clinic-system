@@ -23,7 +23,7 @@ import {
   Plus,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { clinicAPI, appointmentAPI, queueAPI, clearAuthStorage } from '../../lib/api';
+import { clinicAPI, appointmentAPI, queueAPI, motherAPI, clearAuthStorage } from '../../lib/api';
 import { getErrorMessage, getErrorCode } from '../../lib/errorMessages';
 import {
   formatDate,
@@ -84,6 +84,16 @@ export default function StaffPortalPage() {
   const [isWalkInModalOpen, setIsWalkInModalOpen] = useState(false);
   const [isLookupModalOpen, setIsLookupModalOpen] = useState(false);
   const [preselectedMotherForBooking, setPreselectedMotherForBooking] = useState(null);
+
+  // Pending Verifications (front_desk & admin)
+  const [pendingVerifications, setPendingVerifications] = useState([]);
+  const [loadingPending, setLoadingPending] = useState(false);
+  const [verifyTarget, setVerifyTarget] = useState(null);
+  const [verifyIdChecked, setVerifyIdChecked] = useState(false);
+  const [isVerifyingMother, setIsVerifyingMother] = useState(false);
+  const [rejectTarget, setRejectTarget] = useState(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [isRejectingMother, setIsRejectingMother] = useState(false);
 
   // Refs for polling
   const selectedClinicIdRef = useRef(selectedClinicId);
@@ -150,9 +160,26 @@ export default function StaffPortalPage() {
     if (!isSilent) {
       setLoadingAppts(true);
       setLoadingQueue(true);
+      if (activeTabRef.current === 'front_desk') {
+        setLoadingPending(true);
+      }
     }
     setApptsError(null);
     setQueueError(null);
+
+    // Fetch Pending Verifications for front_desk / admin
+    const fetchPending =
+      activeTabRef.current === 'front_desk'
+        ? motherAPI
+          .getPendingVerification()
+          .then((res) => {
+            setPendingVerifications(res?.data?.data || []);
+          })
+          .catch(() => { })
+          .finally(() => {
+            if (!isSilent) setLoadingPending(false);
+          })
+        : Promise.resolve();
 
     // Fetch Appointments for this clinic and date
     const fetchAppts = appointmentAPI
@@ -183,7 +210,7 @@ export default function StaffPortalPage() {
         if (!isSilent) setLoadingQueue(false);
       });
 
-    await Promise.all([fetchAppts, fetchQueue]);
+    await Promise.all([fetchPending, fetchAppts, fetchQueue]);
     setLastUpdated(new Date());
   }, []);
 
@@ -326,6 +353,45 @@ export default function StaffPortalPage() {
     }
   };
 
+  // 10. Actions: Verify or Reject Pending Mother
+  const handleConfirmVerifyMother = async () => {
+    if (!verifyTarget || !verifyIdChecked || isVerifyingMother) return;
+    setIsVerifyingMother(true);
+    try {
+      await motherAPI.verify(verifyTarget.id, { id_checked: true });
+      toast.success(`${verifyTarget.name} verified successfully.`);
+      setVerifyTarget(null);
+      setVerifyIdChecked(false);
+      await loadData(true);
+    } catch (err) {
+      toast.error(getErrorMessage(err, 'Failed to verify mother account.'));
+    } finally {
+      setIsVerifyingMother(false);
+    }
+  };
+
+  const handleConfirmRejectMother = async (e) => {
+    e.preventDefault();
+    if (!rejectTarget || isRejectingMother) return;
+    const trimmed = rejectReason.trim();
+    if (trimmed.length < 3 || trimmed.length > 200) {
+      toast.error('Please enter a reason between 3 and 200 characters.');
+      return;
+    }
+    setIsRejectingMother(true);
+    try {
+      await motherAPI.reject(rejectTarget.id, { reason: trimmed });
+      toast.success(`${rejectTarget.name} verification rejected.`);
+      setRejectTarget(null);
+      setRejectReason('');
+      await loadData(true);
+    } catch (err) {
+      toast.error(getErrorMessage(err, 'Failed to reject mother verification.'));
+    } finally {
+      setIsRejectingMother(false);
+    }
+  };
+
   // Logout
   const handleLogout = () => {
     clearAuthStorage();
@@ -361,6 +427,9 @@ export default function StaffPortalPage() {
       const motherName = (appt.mother_name || '').toLowerCase();
       const motherPhone = (appt.mother_phone || '').toLowerCase();
       const motherId = (appt.mother_id || '').toLowerCase();
+      const motherHospitalId = (appt.mother_hospital_id || '').toLowerCase();
+      const motherHmo = (appt.mother_hmo_number || '').toLowerCase();
+      const motherIdNumber = (appt.mother_id_number || '').toLowerCase();
       const ticket = (appt.queue_number || '').toLowerCase();
       const babies = (appt.babies || []).map((b) => (b.name || '').toLowerCase()).join(' ');
 
@@ -368,6 +437,9 @@ export default function StaffPortalPage() {
         motherName.includes(q) ||
         motherPhone.includes(q) ||
         motherId.includes(q) ||
+        motherHospitalId.includes(q) ||
+        motherHmo.includes(q) ||
+        motherIdNumber.includes(q) ||
         ticket.includes(q) ||
         babies.includes(q);
       if (!matches) return false;
@@ -463,22 +535,20 @@ export default function StaffPortalPage() {
             <button
               type="button"
               onClick={() => setActiveTab('front_desk')}
-              className={`px-4 py-2 text-xs font-bold border-b-2 flex items-center gap-1.5 transition-colors ${
-                activeTab === 'front_desk'
-                  ? 'border-primary-500 text-primary-600'
-                  : 'border-transparent text-body-muted hover:text-body'
-              }`}
+              className={`px-4 py-2 text-xs font-bold border-b-2 flex items-center gap-1.5 transition-colors ${activeTab === 'front_desk'
+                ? 'border-primary-500 text-primary-600'
+                : 'border-transparent text-body-muted hover:text-body'
+                }`}
             >
               <UserCheck size={16} /> Front Desk View
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('clinic')}
-              className={`px-4 py-2 text-xs font-bold border-b-2 flex items-center gap-1.5 transition-colors ${
-                activeTab === 'clinic'
-                  ? 'border-primary-500 text-primary-600'
-                  : 'border-transparent text-body-muted hover:text-body'
-              }`}
+              className={`px-4 py-2 text-xs font-bold border-b-2 flex items-center gap-1.5 transition-colors ${activeTab === 'clinic'
+                ? 'border-primary-500 text-primary-600'
+                : 'border-transparent text-body-muted hover:text-body'
+                }`}
             >
               <Stethoscope size={16} /> Clinical Consultation View
             </button>
@@ -566,6 +636,88 @@ export default function StaffPortalPage() {
               </div>
             </div>
 
+            {/* Pending Verifications Section */}
+            <Card className="p-4 space-y-3 border-amber-200 bg-white shadow-xs">
+              <div className="flex items-center justify-between border-b border-border pb-2.5">
+                <div className="flex items-center gap-2">
+                  <ShieldAlert size={18} className="text-amber-600" />
+                  <h3 className="text-sm font-bold text-body">
+                    Pending verifications
+                  </h3>
+                  <span className="text-xs font-bold bg-amber-100 text-amber-800 border border-amber-200 px-2.5 py-0.5 rounded-full">
+                    {pendingVerifications.length}
+                  </span>
+                </div>
+                <span className="text-[11px] text-body-muted">
+                  Check original student or staff ID card in person before verifying
+                </span>
+              </div>
+
+              {loadingPending ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <Skeleton height={86} className="rounded-xl" />
+                  <Skeleton height={86} className="rounded-xl" />
+                </div>
+              ) : pendingVerifications.length === 0 ? (
+                <p className="text-xs text-body-muted py-2">
+                  No pending ID verifications right now.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {pendingVerifications.map((m) => (
+                    <div
+                      key={m.id}
+                      className="p-3.5 rounded-xl border border-border bg-clinic-50/40 flex flex-col justify-between gap-3"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-sm text-body">{m.name}</span>
+                          <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-primary-100 text-primary-800 border border-primary-200">
+                            {m.id_type === 'staff' ? 'Staff' : m.id_type === 'student' ? 'Student' : 'ID'}
+                          </span>
+                        </div>
+                        <p className="text-xs text-body-muted">
+                          Phone: <strong className="text-body">{m.phone}</strong>
+                        </p>
+                        <p className="text-xs text-body-muted">
+                          ID Number: <strong className="text-body">{m.id_number || 'None'}</strong>
+                        </p>
+                        <p className="text-[11px] text-body-muted">
+                          NHIS: <strong className="text-body">{m.hmo_number || 'None'}</strong> · Registered:{' '}
+                          <strong className="text-body">{formatDate(m.created_at)}</strong>
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-2 pt-1 border-t border-border">
+                        <Button
+                          type="button"
+                          variant="primary"
+                          onClick={() => {
+                            setVerifyTarget(m);
+                            setVerifyIdChecked(false);
+                          }}
+                          className="flex-1 h-9 text-xs font-bold"
+                        >
+                          Verify
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => {
+                            setRejectTarget(m);
+                            setRejectReason('');
+                          }}
+                          className="flex-1 h-9 text-xs text-status-emergency border-red-200 hover:bg-red-50"
+                        >
+                          Reject
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+
             {/* Layout Grid: Left = Appointments Table, Right = Live Queue Panel */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
               {/* Left Column (2 Cols): Today's Appointments List */}
@@ -575,66 +727,60 @@ export default function StaffPortalPage() {
                   <button
                     type="button"
                     onClick={() => setStatusFilter('all')}
-                    className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all border ${
-                      statusFilter === 'all'
-                        ? 'bg-body text-white border-body shadow-sm'
-                        : 'bg-white text-body border-border hover:bg-clinic-50'
-                    }`}
+                    className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all border ${statusFilter === 'all'
+                      ? 'bg-body text-white border-body shadow-sm'
+                      : 'bg-white text-body border-border hover:bg-clinic-50'
+                      }`}
                   >
                     All ({appointments.length})
                   </button>
                   <button
                     type="button"
                     onClick={() => setStatusFilter('booked')}
-                    className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all border ${
-                      statusFilter === 'booked'
-                        ? 'bg-status-booked text-white border-status-booked shadow-sm'
-                        : 'bg-white text-body border-border hover:bg-clinic-50'
-                    }`}
+                    className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all border ${statusFilter === 'booked'
+                      ? 'bg-status-booked text-white border-status-booked shadow-sm'
+                      : 'bg-white text-body border-border hover:bg-clinic-50'
+                      }`}
                   >
                     Booked ({countBooked})
                   </button>
                   <button
                     type="button"
                     onClick={() => setStatusFilter('checked_in')}
-                    className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all border ${
-                      statusFilter === 'checked_in'
-                        ? 'bg-status-consultation text-white border-status-consultation shadow-sm'
-                        : 'bg-white text-body border-border hover:bg-clinic-50'
-                    }`}
+                    className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all border ${statusFilter === 'checked_in'
+                      ? 'bg-status-consultation text-white border-status-consultation shadow-sm'
+                      : 'bg-white text-body border-border hover:bg-clinic-50'
+                      }`}
                   >
                     Checked In ({countCheckedIn})
                   </button>
                   <button
                     type="button"
                     onClick={() => setStatusFilter('completed')}
-                    className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all border ${
-                      statusFilter === 'completed'
-                        ? 'bg-status-completed text-white border-status-completed shadow-sm'
-                        : 'bg-white text-body border-border hover:bg-clinic-50'
-                    }`}
+                    className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all border ${statusFilter === 'completed'
+                      ? 'bg-status-completed text-white border-status-completed shadow-sm'
+                      : 'bg-white text-body border-border hover:bg-clinic-50'
+                      }`}
                   >
                     Completed ({countCompleted})
                   </button>
                   <button
                     type="button"
                     onClick={() => setStatusFilter('no_show')}
-                    className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all border ${
-                      statusFilter === 'no_show'
-                        ? 'bg-status-no-show text-white border-status-no-show shadow-sm'
-                        : 'bg-white text-body border-border hover:bg-clinic-50'
-                    }`}
+                    className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all border ${statusFilter === 'no_show'
+                      ? 'bg-status-no-show text-white border-status-no-show shadow-sm'
+                      : 'bg-white text-body border-border hover:bg-clinic-50'
+                      }`}
                   >
                     No-Show ({countNoShow})
                   </button>
                   <button
                     type="button"
                     onClick={() => setStatusFilter('cancelled')}
-                    className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all border ${
-                      statusFilter === 'cancelled'
-                        ? 'bg-status-cancelled text-white border-status-cancelled shadow-sm'
-                        : 'bg-white text-body border-border hover:bg-clinic-50'
-                    }`}
+                    className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all border ${statusFilter === 'cancelled'
+                      ? 'bg-status-cancelled text-white border-status-cancelled shadow-sm'
+                      : 'bg-white text-body border-border hover:bg-clinic-50'
+                      }`}
                   >
                     Cancelled ({countCancelled})
                   </button>
@@ -650,7 +796,7 @@ export default function StaffPortalPage() {
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search by patient name, phone, baby, or ticket number..."
+                    placeholder="Name, phone, NHIS, folder or ID number"
                     className="w-full text-xs pl-10 pr-4 py-2.5 bg-white border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500 shadow-sm"
                   />
                 </div>
@@ -869,11 +1015,10 @@ export default function StaffPortalPage() {
                         {todayQueue.queue.map((item, idx) => (
                           <div
                             key={item.id || item.queue_number}
-                            className={`p-2.5 rounded-xl border text-xs flex items-center justify-between transition-colors ${
-                              item.status === 'in_consultation'
-                                ? 'bg-primary-50 border-primary-400 font-bold'
-                                : 'bg-white border-border'
-                            }`}
+                            className={`p-2.5 rounded-xl border text-xs flex items-center justify-between transition-colors ${item.status === 'in_consultation'
+                              ? 'bg-primary-50 border-primary-400 font-bold'
+                              : 'bg-white border-border'
+                              }`}
                           >
                             <div className="flex items-center gap-2.5">
                               <span className="font-mono text-xs font-black text-primary-700 bg-primary-100 px-2 py-0.5 rounded">
@@ -896,11 +1041,10 @@ export default function StaffPortalPage() {
                                 </span>
                               )}
                               <span
-                                className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
-                                  item.status === 'in_consultation'
-                                    ? 'bg-status-consultation text-white'
-                                    : 'bg-amber-100 text-amber-800'
-                                }`}
+                                className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${item.status === 'in_consultation'
+                                  ? 'bg-status-consultation text-white'
+                                  : 'bg-amber-100 text-amber-800'
+                                  }`}
                               >
                                 {item.status === 'in_consultation' ? 'In Room' : 'Waiting'}
                               </span>
@@ -1335,6 +1479,156 @@ export default function StaffPortalPage() {
           setIsWalkInModalOpen(true);
         }}
       />
+      {/* =================================================================== */}
+      {/* DIALOG 5: Verify Mother ID Card Dialog                              */}
+      {/* =================================================================== */}
+      {verifyTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+        >
+          <div className="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 shadow-xl">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-primary-100 text-primary-700 flex items-center justify-center flex-shrink-0">
+                <UserCheck size={22} />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-body">Verify Mother ID</h3>
+                <p className="text-xs text-body-muted mt-0.5">
+                  {verifyTarget.name} · {verifyTarget.phone}
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-clinic-50 border border-border rounded-xl p-3 text-xs space-y-1">
+              <p>
+                <span className="text-body-muted">ID Type:</span>{' '}
+                <strong className="capitalize">{verifyTarget.id_type || 'Unknown'}</strong>
+              </p>
+              <p>
+                <span className="text-body-muted">ID Number:</span>{' '}
+                <strong>{verifyTarget.id_number || 'None'}</strong>
+              </p>
+              <p>
+                <span className="text-body-muted">NHIS Number:</span>{' '}
+                <strong>{verifyTarget.hmo_number || 'None'}</strong>
+              </p>
+            </div>
+
+            <label className="flex items-start gap-2.5 p-3 rounded-xl border border-primary-200 bg-primary-50/50 cursor-pointer text-xs select-none">
+              <input
+                type="checkbox"
+                checked={verifyIdChecked}
+                onChange={(e) => setVerifyIdChecked(e.target.checked)}
+                className="mt-0.5 rounded text-primary-600 focus:ring-primary-500 w-4 h-4"
+              />
+              <span className="text-body font-semibold">
+                I have checked the original ID card
+              </span>
+            </label>
+
+            <div className="flex gap-2.5 pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isVerifyingMother}
+                onClick={() => {
+                  setVerifyTarget(null);
+                  setVerifyIdChecked(false);
+                }}
+                className="flex-1 text-xs"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                disabled={!verifyIdChecked || isVerifyingMother}
+                onClick={handleConfirmVerifyMother}
+                className="flex-1 text-xs font-bold"
+              >
+                {isVerifyingMother ? 'Verifying...' : 'Confirm Verify'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* DIALOG 6: Reject Mother ID Dialog                                   */}
+      {/* =================================================================== */}
+      {rejectTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+        >
+          <form
+            onSubmit={handleConfirmRejectMother}
+            className="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 shadow-xl"
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-red-100 text-status-emergency flex items-center justify-center flex-shrink-0">
+                <AlertCircle size={22} />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-body">Reject Verification</h3>
+                <p className="text-xs text-body-muted mt-0.5">
+                  {rejectTarget.name} · {rejectTarget.id_number}
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-xs font-bold text-body" htmlFor="reject-reason">
+                Reason for rejection (3 to 200 characters) *
+              </label>
+              <textarea
+                id="reject-reason"
+                rows={3}
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)}
+                minLength={3}
+                maxLength={200}
+                placeholder="e.g. Registration number does not match ID card presented."
+                className="w-full text-xs p-3 border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500"
+                required
+              />
+              <p className="text-[11px] text-body-muted text-right">
+                {rejectReason.trim().length}/200
+              </p>
+            </div>
+
+            <div className="flex gap-2.5 pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isRejectingMother}
+                onClick={() => {
+                  setRejectTarget(null);
+                  setRejectReason('');
+                }}
+                className="flex-1 text-xs"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                variant="danger"
+                disabled={
+                  isRejectingMother ||
+                  rejectReason.trim().length < 3 ||
+                  rejectReason.trim().length > 200
+                }
+                className="flex-1 text-xs font-bold"
+              >
+                {isRejectingMother ? 'Rejecting...' : 'Confirm Reject'}
+              </Button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

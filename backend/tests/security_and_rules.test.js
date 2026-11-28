@@ -6,6 +6,8 @@ const config = require('../src/config');
 const { v4: uuidv4 } = require('uuid');
 const { getLagosToday } = require('../src/utils/helpers');
 
+jest.setTimeout(30000);
+
 describe('Security, Walk-in Rules, and Audit Logging', () => {
   let clinicId, pncClinicId, mother1Id, mother2Id, staffId, doctorId, adminId;
   let mother1Token, mother2Token, staffToken, doctorToken, adminToken;
@@ -45,8 +47,32 @@ describe('Security, Walk-in Rules, and Audit Logging', () => {
     adminId = uuidv4();
 
     await db('mothers').insert([
-      { id: mother1Id, phone: phone1, name: 'Mother One', password_hash: 'hash', is_verified: true, consent_at: new Date(), role: 'mother' },
-      { id: mother2Id, phone: phone2, name: 'Mother Two', password_hash: 'hash', is_verified: true, consent_at: new Date(), role: 'mother' },
+      {
+        id: mother1Id,
+        phone: phone1,
+        name: 'Mother One',
+        password_hash: 'hash',
+        id_type: 'student',
+        id_number: `SEC-1-${mother1Id.slice(0, 8)}`,
+        verification_status: 'verified',
+        verified_at: new Date(),
+        is_verified: true,
+        consent_at: new Date(),
+        role: 'mother',
+      },
+      {
+        id: mother2Id,
+        phone: phone2,
+        name: 'Mother Two',
+        password_hash: 'hash',
+        id_type: 'staff',
+        id_number: `SEC-2-${mother2Id.slice(0, 8)}`,
+        verification_status: 'verified',
+        verified_at: new Date(),
+        is_verified: true,
+        consent_at: new Date(),
+        role: 'mother',
+      },
     ]);
 
     await db('staff').insert([

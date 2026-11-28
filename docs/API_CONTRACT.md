@@ -73,13 +73,15 @@ sequenceDiagram
 ```
 
 1. **Mother Registration (`POST /api/auth/register`)**:
-   - Requires statutory consent (`consent: true`) per Nigeria Data Protection Act (NDPA) 2023 covering mother and baby data. Stores consent timestamp in database. Returns `motherId`, `pinId`, and `demoOtp` (when in demo SMS mode).
+   - Requires `id_type` (`"student"` or `"staff"`), `id_number` (3–30 chars: letters, digits, `/` and `-` only), and statutory consent (`consent: true`) per Nigeria Data Protection Act (NDPA) 2023 covering mother and baby data. Creates the mother with `verification_status: "pending"` (cannot book or reschedule until verified in person at the clinic registration desk). Returns `motherId`, `pinId`, and `demoOtp` (when in demo SMS mode).
 2. **Resend OTP (`POST /api/auth/resend-otp`)**:
    - Allows resending OTP for unverified mothers (`phone` required). Generates a fresh `pinId` and `demoOtp` (in demo mode).
 3. **OTP Verification (`POST /api/auth/verify-otp`)**:
-   - Submits `motherId`, `pinId`, and `otp`. On success, marks account as verified and returns JWT `token`, `refreshToken`, and user object.
+   - Submits `motherId`, `pinId`, and `otp`. On success, marks phone as verified (`is_verified: true`) and returns JWT `token`, `refreshToken`, and user object (including `verification_status`).
 4. **Subsequent Mother Login (`POST /api/auth/login`)**:
-   - Mothers log in using phone number and password. Verified mothers receive access and refresh tokens. Unverified mothers receive `403 FORBIDDEN`.
+   - Mothers log in using phone number and password. Phone-verified mothers (including `pending` and `rejected` ID verification statuses) receive access and refresh tokens; unverified phone accounts receive `403 FORBIDDEN`.
+5. **Desk Account Activation & Password Reset (`POST /api/auth/activate`)**:
+   - Desk-registered or verified mothers submit `{ phone, code, new_password }` using the 8-character single-use code issued by the front desk (`POST /api/mothers/:id/activation-code`). Sets password, marks phone verified, consumes code, and returns `{ token, refreshToken, user }`.
 
 ### Staff Authentication
 Staff accounts (`front_desk`, `midwife`, `doctor`, `admin`) are pre-seeded or created by an administrator. Staff log in directly via `POST /api/auth/login` using their registered phone number and password. Staff accounts do not require SMS OTP verification or statutory NDPA consent.
@@ -164,10 +166,14 @@ When an access token expires, clients submit `{ "refreshToken": "<token>" }` to 
 - **Body**:
   - `phone` (string, required): Nigerian phone number for SMS (can be a husband's or relative's number; e.g. `08012345678` or `+2348012345678`)
   - `name` (string, required): Full name
+  - `id_type` (string, required): `"student"` or `"staff"`
+  - `id_number` (string, required): 3 to 30 characters (letters, digits, `/` and `-` only; case-insensitively unique)
   - `password` (string, required): Minimum 6 characters
   - `consent` (boolean, required): Must be strictly `true` (NDPA 2023 requirement)
   - `hospital_id` (string, optional): Hospital folder/ID number (max 50 characters, trimmed; empty becomes `null`)
   - `hmo_number` (string, optional): NHIS number (max 50 characters, trimmed; empty becomes `null`)
+- **Behavior**:
+  - Account is created with `verification_status: "pending"`. Duplicate `id_number` returns `409 CONFLICT` with `"An account with this number already exists. Please visit the clinic registration desk."` without leaking any existing account details.
 - **Success Response (201 Created)**:
 ```json
 {
@@ -202,7 +208,11 @@ When an access token expires, clients submit `{ "refreshToken": "<token>" }` to 
       "name": "Amina Bello",
       "phone": "+2348012345678",
       "role": "mother",
-      "is_verified": true
+      "is_verified": true,
+      "verification_status": "pending",
+      "id_type": "student",
+      "id_number": "CST/20/SWE/0001",
+      "verification_note": null
     }
   }
 }
@@ -248,7 +258,17 @@ When an access token expires, clients submit `{ "refreshToken": "<token>" }` to 
   }
 }
 ```
-- **Error Codes**: `VALIDATION_ERROR` (422), `UNAUTHORIZED` (401), `FORBIDDEN` (403, unverified mother).
+- **Error Codes**: `VALIDATION_ERROR` (422), `UNAUTHORIZED` (401), `FORBIDDEN` (403, unverified phone).
+
+#### `POST /api/auth/activate`
+- **Role**: Public
+- **Description**: Activates a desk-verified mother account or resets a verified mother's password using a single-use 8-character activation code issued by the clinic registration desk.
+- **Body**:
+  - `phone` (string, required)
+  - `code` (string, required): Single-use 8-character activation code (24-hour expiry, invalidated after 5 failed attempts)
+  - `new_password` (string, required): Minimum 6 characters
+- **Success Response (200 OK)**: Same payload shape as `POST /api/auth/login` (`token`, `refreshToken`, `user`). Writes `ACTIVATE_ACCOUNT` audit log (never logs code or password).
+- **Error Codes**: `INVALID_ACTIVATION` (400, `"Invalid phone number or code"` on any phone/code/expiry/lock/status failure), `VALIDATION_ERROR` (422, if `new_password` is shorter than 6 characters).
 
 #### `POST /api/auth/refresh-token`
 - **Role**: Public
@@ -422,7 +442,8 @@ When an access token expires, clients submit `{ "refreshToken": "<token>" }` to 
   }
 }
 ```
-- **Error Codes**: `BOOKING_TYPE_INVALID` (400), `SLOT_PAST` (400), `SLOT_RESERVED` (400), `SLOT_TAKEN` (409), `OVERLAP` (409), `VALIDATION_ERROR` (422).
+- **Verification Rule**: Refused with `403 ACCOUNT_NOT_VERIFIED` unless the mother's `verification_status` is `"verified"` (even when booked by staff).
+- **Error Codes**: `ACCOUNT_NOT_VERIFIED` (403), `BOOKING_TYPE_INVALID` (400), `SLOT_PAST` (400), `SLOT_RESERVED` (400), `SLOT_TAKEN` (409), `OVERLAP` (409), `VALIDATION_ERROR` (422).
 
 #### `POST /api/appointments/follow-up`
 - **Role**: `midwife`, `doctor`, `front_desk`, `admin`
@@ -449,7 +470,7 @@ When an access token expires, clients submit `{ "refreshToken": "<token>" }` to 
   }
 }
 ```
-- **Error Codes**: `BOOKING_TYPE_INVALID` (400), `SLOT_PAST` (400), `SLOT_TAKEN` (409), `OVERLAP` (409).
+- **Error Codes**: `ACCOUNT_NOT_VERIFIED` (403), `BOOKING_TYPE_INVALID` (400), `SLOT_PAST` (400), `SLOT_TAKEN` (409), `OVERLAP` (409).
 
 #### `GET /api/appointments`
 - **Role**: Any Authenticated User
@@ -548,6 +569,7 @@ When an access token expires, clients submit `{ "refreshToken": "<token>" }` to 
   - `booking_type` (string, optional)
   - `baby_ids` (array of UUIDs, optional)
 - **Rules**:
+  - Refused with `403 ACCOUNT_NOT_VERIFIED` unless the mother's `verification_status` is `"verified"`.
   - Subject to the 4-hour cutoff rule based on `Africa/Lagos` time (`CUTOFF_PASSED`).
   - Cannot reschedule into past slots (`SLOT_PAST`).
   - Mothers cannot reschedule into walk-in slots (`SLOT_RESERVED`).
@@ -560,7 +582,7 @@ When an access token expires, clients submit `{ "refreshToken": "<token>" }` to 
   "message": "Appointment rescheduled successfully."
 }
 ```
-- **Error Codes**: `CUTOFF_PASSED` (400), `SLOT_PAST` (400), `SLOT_RESERVED` (400), `BOOKING_TYPE_INVALID` (400), `SLOT_TAKEN` (409), `OVERLAP` (409), `FORBIDDEN` (403).
+- **Error Codes**: `ACCOUNT_NOT_VERIFIED` (403), `CUTOFF_PASSED` (400), `SLOT_PAST` (400), `SLOT_RESERVED` (400), `BOOKING_TYPE_INVALID` (400), `SLOT_TAKEN` (409), `OVERLAP` (409), `FORBIDDEN` (403).
 
 #### `PUT /api/appointments/:id/cancel`
 - **Role**: `mother` (ownership enforced), `front_desk`, `admin`
@@ -697,6 +719,11 @@ When an access token expires, clients submit `{ "refreshToken": "<token>" }` to 
     "phone": "+2348012345678",
     "hospital_id": "HOSP-00123",
     "hmo_number": "NHIS-456",
+    "id_type": "student",
+    "id_number": "CST/20/SWE/0001",
+    "verification_status": "verified",
+    "verification_note": null,
+    "verified_at": "2026-11-21T08:55:55.926Z",
     "created_at": "2026-11-21T08:55:55.926Z",
     "babies": [
       {
@@ -717,6 +744,7 @@ When an access token expires, clients submit `{ "refreshToken": "<token>" }` to 
   - `name` (string, optional)
   - `hospital_id` (string, optional)
   - `hmo_number` (string, optional): NHIS number
+- **Security Rule**: `id_type`, `id_number`, `verification_status`, `verified_by`, `verified_at`, `verification_note`, `is_verified`, and activation fields are strictly ignored.
 - **Success Response (200 OK)**:
 ```json
 {
@@ -728,16 +756,19 @@ When an access token expires, clients submit `{ "refreshToken": "<token>" }` to 
     "phone": "+2348012345678",
     "hospital_id": "HOSP-00123",
     "hmo_number": "NHIS-456",
+    "id_type": "student",
+    "id_number": "CST/20/SWE/0001",
+    "verification_status": "verified",
+    "verification_note": null,
+    "verified_at": "2026-11-21T08:55:55.926Z",
     "created_at": "2026-11-21T08:55:56.081Z"
   }
 }
 ```
 
-#### `GET /api/mothers/search`
+#### `GET /api/mothers/pending-verification`
 - **Role**: `front_desk`, `admin`
-- **Query**:
-  - `q` (string, required): Search query, minimum 3 characters.
-- **Description**: Searches mothers by partial phone number (matching normalized Nigerian phone digits), name (case-insensitive substring), NHIS number (`hmo_number`, partial, case-insensitive), or hospital folder ID (`hospital_id`, partial, case-insensitive). Returns maximum 20 results. An audit log entry (`STAFF_SEARCH_MOTHERS`) is created recording only the result count (never the search text).
+- **Description**: Lists mothers awaiting in-person ID verification (`verification_status = 'pending'`), ordered newest first, maximum 50 results.
 - **Success Response (200 OK)**:
 ```json
 {
@@ -745,51 +776,51 @@ When an access token expires, clients submit `{ "refreshToken": "<token>" }` to 
   "data": [
     {
       "id": "ce0bb2e3-a8f2-453b-89e6-921a8981b5fa",
-      "name": "Mrs. Amina Bello",
-      "phone": "+2348012345678",
-      "hospital_id": "HOSP-00123",
-      "hmo_number": "NHIS-456",
-      "registered_by_staff": false,
-      "babies": [
-        {
-          "id": "09acf693-4082-4757-83cf-afdb1afcaf19",
-          "name": "Baby Bello",
-          "date_of_birth": "2024-11-01",
-          "sex": "female"
-        }
-      ]
+      "name": "Zainab Musa",
+      "phone": "+2348012345679",
+      "id_type": "student",
+      "id_number": "CST/22/SWE/0102",
+      "hmo_number": null,
+      "hospital_id": null,
+      "created_at": "2026-11-28T09:00:00.000Z"
     }
   ]
 }
 ```
-- **Error Codes**: `VALIDATION_ERROR` (422, query shorter than 3 characters), `FORBIDDEN` (403, non-staff caller).
+
+#### `POST /api/mothers/:id/verify`
+- **Role**: `front_desk`, `admin`
+- **Body**: `{ "id_checked": true }` (must be boolean `true`, else `400 BAD_REQUEST`)
+- **Description**: Marks mother `verification_status: "verified"`, records `verified_by` and `verified_at`, clears `verification_note`, and writes audit log `VERIFY_MOTHER`.
+
+#### `POST /api/mothers/:id/reject`
+- **Role**: `front_desk`, `admin`
+- **Body**: `{ "reason": "..." }` (3 to 200 characters)
+- **Description**: Marks mother `verification_status: "rejected"`, stores `verification_note`, clears any pending activation code, and writes audit log `REJECT_MOTHER`.
+
+#### `POST /api/mothers/:id/activation-code`
+- **Role**: `front_desk`, `admin`
+- **Description**: Available only for `verified` mothers (returns `403 ACCOUNT_NOT_VERIFIED` otherwise). Generates an 8-character random code without look-alike characters (`ABCDEFGHJKLMNPQRSTUVWXYZ23456789`), stores only a bcrypt hash with 24-hour expiry, resets `activation_attempts` to 0, replaces any previous code, returns the code once in the response, and writes audit log `ISSUE_ACTIVATION_CODE` (never logs the code).
+
+#### `GET /api/mothers/search`
+- **Role**: `front_desk`, `admin`
+- **Query**:
+  - `q` (string, required): Search query, minimum 3 characters.
+- **Description**: Searches mothers by partial phone number (matching normalized Nigerian phone digits), name (case-insensitive substring), NHIS number (`hmo_number`), hospital folder ID (`hospital_id`), or student/staff ID number (`id_number`). Returns maximum 20 results including `id_type`, `id_number`, and `verification_status`. Audit log (`STAFF_SEARCH_MOTHERS`) records result count only.
 
 #### `POST /api/mothers`
 - **Role**: `front_desk`, `admin`
 - **Body**:
   - `name` (string, required): Patient name
-  - `phone` (string, required): Nigerian phone number for SMS (can be a husband's or relative's number), formatted to international format
+  - `phone` (string, required): Nigerian phone number for SMS, formatted to `+234`
+  - `id_type` (string, required): `"student"` or `"staff"`
+  - `id_number` (string, required): 3 to 30 characters (`[A-Za-z0-9/-]`)
+  - `id_checked` (boolean, required): Must be `true` confirming the original ID card was checked
   - `hospital_id` (string, optional, max 50 chars)
   - `hmo_number` (string, optional, max 50 chars): NHIS number
   - `consent_confirmed` (boolean, required, must be `true`): Confirmation that verbal consent was obtained
-- **Description**: Registers a patient in-person at the front desk. Creates a verified mother record (`is_verified: true`, `consent_at: now`, `registered_by_staff: true`) with an unusable random password hash (cannot log in until registering an online account, but can receive SMS reminders). Audit logged as `CREATE_MOTHER_BY_STAFF`.
-- **Success Response (201 Created)**:
-```json
-{
-  "success": true,
-  "message": "Patient registered successfully.",
-  "data": {
-    "id": "ce0bb2e3-a8f2-453b-89e6-921a8981b5fa",
-    "name": "Mrs. Amina Bello",
-    "phone": "+2348012345678",
-    "hospital_id": "HOSP-00123",
-    "hmo_number": "NHIS-456",
-    "registered_by_staff": true,
-    "created_at": "2026-11-21T08:55:55.926Z"
-  }
-}
-```
-- **Error Codes**: `CONSENT_REQUIRED` (400, missing or false verbal consent confirmation), `CONFLICT` (409, duplicate phone number), `VALIDATION_ERROR` (422).
+- **Description**: Registers a patient in-person at the front desk. Creates a verified mother record (`is_verified: true`, `verification_status: "verified"`, `verified_by`, `verified_at`, `consent_at`, `registered_by_staff: true`) with an unusable random password hash until activated via `POST /api/auth/activate`. Audit logged as `CREATE_MOTHER_BY_STAFF`.
+- **Error Codes**: `CONSENT_REQUIRED` (400), `BAD_REQUEST` (400, missing `id_checked: true`), `CONFLICT` (409, duplicate phone or ID number), `VALIDATION_ERROR` (422).
 
 #### `GET /api/mothers/:id`
 - **Role**: `front_desk`, `midwife`, `doctor`, `admin`
@@ -1241,8 +1272,10 @@ For validation failures (`422 Unprocessable Entity`), an additional `errors` arr
 |---|---|---|
 | `VALIDATION_ERROR` | 422 | Request body or query parameters failed validation checks (e.g. invalid phone format, password too short, missing consent). |
 | `UNAUTHORIZED` | 401 | Missing, malformed, or expired JWT bearer token; or invalid login credentials. |
-| `FORBIDDEN` | 403 | Authenticated user lacks permission (e.g. mother accessing another mother's appointment, unverified mother login, front desk setting consultation status). |
+| `ACCOUNT_NOT_VERIFIED` | 403 | Mother account is `pending` or `rejected` ID verification and cannot book, reschedule, or receive follow-up appointments or activation codes until verified in person by the front desk. |
+| `FORBIDDEN` | 403 | Authenticated user lacks permission (e.g. mother accessing another mother's appointment, unverified phone login, front desk setting consultation status). |
 | `NOT_FOUND` | 404 | Requested route, clinic, slot, mother, baby, or appointment does not exist. |
+| `CONFLICT` | 409 | Duplicate phone number or student/staff ID number. |
 | `SLOT_TAKEN` | 409 | The slot has already been claimed by another patient (enforced by application lock and DB unique partial index). |
 | `OVERLAP` | 409 | The mother already holds another active appointment during the overlapping time window on that date. |
 | `BOOKING_TYPE_INVALID` | 400 | The booking type is invalid for the clinic (e.g. `baby` or `both` sent to Antenatal Clinic), or `baby_ids` are missing or do not belong to the mother. |
@@ -1252,6 +1285,7 @@ For validation failures (`422 Unprocessable Entity`), an additional `errors` arr
 | `CHECKIN_NOT_ALLOWED` | 400 | Check-in attempted on a date other than the appointment's scheduled date, or appointment is cancelled or already checked in. |
 | `NO_SHOW_TOO_EARLY` | 400 | Attempted to mark an appointment as `no_show` before `start_time + LATE_GRACE_MINUTES` has passed in Nigerian time. |
 | `OTP_INVALID` | 400 | The submitted OTP code is incorrect or has expired. |
+| `INVALID_ACTIVATION` | 400 | Activation phone number or 8-character code is invalid, expired, already used, or locked after 5 wrong attempts. |
 | `BAD_REQUEST` | 400 | Generic operational bad request (e.g. attempting to check in an appointment that is not in `"booked"` status, or invalid slot generation ranges). |
 | `INTERNAL_SERVER_ERROR` | 500 | Unhandled server error. |
 
@@ -1267,6 +1301,7 @@ The tables below map every user screen action to its corresponding backend endpo
 | Register Account (with NDPA consent) | `POST` | `/api/auth/register` | Public |
 | Resend Verification OTP | `POST` | `/api/auth/resend-otp` | Public |
 | Verify Phone with OTP | `POST` | `/api/auth/verify-otp` | Public |
+| Activate Account / Reset Password with Code | `POST` | `/api/auth/activate` | Public |
 | Login | `POST` | `/api/auth/login` | Public |
 | Refresh Access Token | `POST` | `/api/auth/refresh-token` | Public |
 | View Hospital & Clinic Information | `GET` | `/api/clinic-info` | Public |
@@ -1300,7 +1335,11 @@ The tables below map every user screen action to its corresponding backend endpo
 | View Specific Patient Queue Position | `GET` | `/api/queue/position/:appointmentId` | `front_desk` |
 | Mark Patient as No-Show (after grace period) | `PUT` | `/api/appointments/:id/status` | `front_desk` (`status: "no_show"` only) |
 | Lookup Mother Profile & Babies | `GET` | `/api/mothers/:id` | `front_desk` |
-| Search Patients by Name / Phone | `GET` | `/api/mothers/search?q=` | `front_desk` |
+| List Pending Verifications | `GET` | `/api/mothers/pending-verification` | `front_desk`, `admin` |
+| Verify Mother Student/Staff ID | `POST` | `/api/mothers/:id/verify` | `front_desk`, `admin` |
+| Reject Mother Verification | `POST` | `/api/mothers/:id/reject` | `front_desk`, `admin` |
+| Issue Single-Use Activation Code | `POST` | `/api/mothers/:id/activation-code` | `front_desk`, `admin` |
+| Search Patients by Name / Phone / NHIS / Folder / ID | `GET` | `/api/mothers/search?q=` | `front_desk` |
 | Register Walk-in Mother at Desk | `POST` | `/api/mothers` | `front_desk` |
 | Add Baby for Mother | `POST` | `/api/babies` | `front_desk` |
 | Reschedule Appointment on Mother's Behalf | `PUT` | `/api/appointments/:id/reschedule` | `front_desk` |
@@ -1423,6 +1462,8 @@ The backend is a stateless REST API designed to power web, mobile, and kiosk fro
      - `CUTOFF_PASSED`: *"Appointments cannot be rescheduled or cancelled within 4 hours of start time. Please contact the front desk."*
      - `CHECKIN_NOT_ALLOWED`: *"Check-in is only allowed on the scheduled appointment date for active bookings."*
      - `NO_SHOW_TOO_EARLY`: *"Cannot mark as no-show until the late-arrival grace period (30 minutes) has passed."*
+     - `ACCOUNT_NOT_VERIFIED`: *"Your account is waiting for verification. Please bring your student or staff ID card to the clinic registration desk."*
+     - `INVALID_ACTIVATION`: *"Invalid phone number or code"*
      - `FORBIDDEN`: *"You do not have permission to perform this action."*
 
 

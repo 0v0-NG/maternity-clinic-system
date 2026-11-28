@@ -92,6 +92,13 @@ export default function LoginPage() {
             </Link>
           </p>
 
+          <p className="text-center text-sm text-body-muted mt-3">
+            Got a code from the clinic?{' '}
+            <Link href="/activate" className="text-primary-700 font-semibold hover:underline">
+              Activate your account
+            </Link>
+          </p>
+
           {/* Demo Fast Logins - only when demo mode is enabled */}
           {process.env.NEXT_PUBLIC_DEMO_MODE === 'true' && (
             <div className="mt-8 pt-6 border-t border-border">

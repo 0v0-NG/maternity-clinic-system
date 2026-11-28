@@ -5,9 +5,10 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Calendar, Clock, Plus, Baby, Eye, RefreshCw, XCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { appointmentAPI } from '../../lib/api';
+import { appointmentAPI, motherAPI } from '../../lib/api';
 import { formatDate, formatTimeRange, formatWhoFor } from '../../lib/dateTime';
 import EmergencyNotice from '../../components/clinic/EmergencyNotice';
+import VerificationBanner, { getVerificationNotice } from '../../components/clinic/VerificationBanner';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import StatusBadge from '../../components/ui/StatusBadge';
@@ -21,6 +22,8 @@ export default function AppointmentsPage() {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState('upcoming'); // 'upcoming' | 'past'
   const [appointments, setAppointments] = useState([]);
+  const [verificationStatus, setVerificationStatus] = useState('verified');
+  const [verificationNote, setVerificationNote] = useState(null);
   const [loading, setLoading] = useState(true);
 
   // Modal states
@@ -62,8 +65,16 @@ export default function AppointmentsPage() {
   const loadAppointments = useCallback(async (tab) => {
     setLoading(true);
     try {
-      const res = await appointmentAPI.list({ view: tab });
+      const [res, profileRes] = await Promise.all([
+        appointmentAPI.list({ view: tab }),
+        motherAPI.getProfile().catch(() => null),
+      ]);
       setAppointments(res?.data?.data || []);
+      const profileData = profileRes?.data?.data;
+      if (profileData) {
+        setVerificationStatus(profileData.verification_status || 'pending');
+        setVerificationNote(profileData.verification_note || null);
+      }
     } catch (err) {
       toast.error('Failed to load appointments.');
       setAppointments([]);
@@ -71,6 +82,9 @@ export default function AppointmentsPage() {
       setLoading(false);
     }
   }, []);
+
+  const isVerifiedAccount = verificationStatus === 'verified';
+  const verificationNotice = getVerificationNotice(verificationStatus, verificationNote);
 
   useEffect(() => {
     const ok = checkAuthAndRole();
@@ -98,11 +112,23 @@ export default function AppointmentsPage() {
       <header className="bg-white border-b border-border sticky top-0 z-10">
         <div className="max-w-md mx-auto px-4 py-3 flex items-center justify-between">
           <h1 className="text-lg font-bold text-body">My Appointments</h1>
-          <Link href="/book">
-            <Button variant="primary" className="h-9 px-3 text-xs gap-1 rounded-lg">
+          {isVerifiedAccount ? (
+            <Link href="/book">
+              <Button variant="primary" className="h-9 px-3 text-xs gap-1 rounded-lg">
+                <Plus size={16} /> Book
+              </Button>
+            </Link>
+          ) : (
+            <Button
+              type="button"
+              variant="primary"
+              disabled={true}
+              title={verificationNotice || ''}
+              className="h-9 px-3 text-xs gap-1 rounded-lg"
+            >
               <Plus size={16} /> Book
             </Button>
-          </Link>
+          )}
         </div>
 
         {/* Tabs */}
@@ -110,22 +136,20 @@ export default function AppointmentsPage() {
           <button
             type="button"
             onClick={() => setActiveTab('upcoming')}
-            className={`flex-1 py-3 text-center text-xs font-bold border-b-2 transition-colors ${
-              activeTab === 'upcoming'
-                ? 'border-primary-500 text-primary-600'
-                : 'border-transparent text-body-muted hover:text-body'
-            }`}
+            className={`flex-1 py-3 text-center text-xs font-bold border-b-2 transition-colors ${activeTab === 'upcoming'
+              ? 'border-primary-500 text-primary-600'
+              : 'border-transparent text-body-muted hover:text-body'
+              }`}
           >
             Upcoming
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('past')}
-            className={`flex-1 py-3 text-center text-xs font-bold border-b-2 transition-colors ${
-              activeTab === 'past'
-                ? 'border-primary-500 text-primary-600'
-                : 'border-transparent text-body-muted hover:text-body'
-            }`}
+            className={`flex-1 py-3 text-center text-xs font-bold border-b-2 transition-colors ${activeTab === 'past'
+              ? 'border-primary-500 text-primary-600'
+              : 'border-transparent text-body-muted hover:text-body'
+              }`}
           >
             Past History
           </button>
@@ -134,6 +158,10 @@ export default function AppointmentsPage() {
 
       {/* Content */}
       <main className="max-w-md mx-auto px-4 py-4 space-y-4">
+        {!loading && !isVerifiedAccount && (
+          <VerificationBanner status={verificationStatus} note={verificationNote} />
+        )}
+
         {loading ? (
           <div className="space-y-3">
             {Array.from({ length: 3 }).map((_, i) => (
@@ -157,13 +185,29 @@ export default function AppointmentsPage() {
               <EmptyState
                 icon={Calendar}
                 title="No Upcoming Appointments"
-                description="You don't have any appointments scheduled right now."
+                description={
+                  isVerifiedAccount
+                    ? "You don't have any appointments scheduled right now."
+                    : verificationNotice || 'Account verification is required before booking.'
+                }
                 action={
-                  <Link href="/book" className="w-full sm:w-auto sm:max-w-xs block">
-                    <Button variant="primary" className="w-full sm:w-auto sm:max-w-xs sm:px-8 text-sm gap-1.5">
+                  isVerifiedAccount ? (
+                    <Link href="/book" className="w-full sm:w-auto sm:max-w-xs block">
+                      <Button variant="primary" className="w-full sm:w-auto sm:max-w-xs sm:px-8 text-sm gap-1.5">
+                        <Plus size={16} /> Book Appointment
+                      </Button>
+                    </Link>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="primary"
+                      disabled={true}
+                      title={verificationNotice || ''}
+                      className="w-full sm:w-auto sm:max-w-xs sm:px-8 text-sm gap-1.5"
+                    >
                       <Plus size={16} /> Book Appointment
                     </Button>
-                  </Link>
+                  )
                 }
               />
             ) : (
@@ -172,11 +216,23 @@ export default function AppointmentsPage() {
                 title="No Past Appointments"
                 description="Your past clinic visits and history will appear here once concluded."
                 action={
-                  <Link href="/book" className="w-full sm:w-auto sm:max-w-xs block">
-                    <Button variant="primary" className="w-full sm:w-auto sm:max-w-xs sm:px-8 text-sm gap-1.5">
+                  isVerifiedAccount ? (
+                    <Link href="/book" className="w-full sm:w-auto sm:max-w-xs block">
+                      <Button variant="primary" className="w-full sm:w-auto sm:max-w-xs sm:px-8 text-sm gap-1.5">
+                        <Plus size={16} /> Book Appointment
+                      </Button>
+                    </Link>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="primary"
+                      disabled={true}
+                      title={verificationNotice || ''}
+                      className="w-full sm:w-auto sm:max-w-xs sm:px-8 text-sm gap-1.5"
+                    >
                       <Plus size={16} /> Book Appointment
                     </Button>
-                  </Link>
+                  )
                 }
               />
             )}
@@ -243,6 +299,8 @@ export default function AppointmentsPage() {
                       <>
                         <Button
                           variant="secondary"
+                          disabled={!isVerifiedAccount}
+                          title={!isVerifiedAccount ? verificationNotice || '' : ''}
                           onClick={() => handleOpenReschedule(appt)}
                           className="flex-1 text-xs gap-1"
                         >
@@ -258,18 +316,40 @@ export default function AppointmentsPage() {
                       </>
                     )}
                   </div>
+                  {canModify && !isVerifiedAccount && (
+                    <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                      Rescheduling disabled: {verificationNotice}
+                    </p>
+                  )}
                 </Card>
               );
             })}
 
             {/* Centered Book appointment button at bottom of list on Upcoming tab */}
             {activeTab === 'upcoming' && (
-              <div className="flex justify-center pt-2 pb-1">
-                <Link href="/book" className="w-full sm:w-auto sm:max-w-xs block">
-                  <Button variant="primary" className="w-full sm:w-auto sm:max-w-xs sm:px-8 text-sm gap-1.5">
-                    <Plus size={16} /> Book Appointment
-                  </Button>
-                </Link>
+              <div className="flex flex-col items-center pt-2 pb-1 gap-1.5">
+                {isVerifiedAccount ? (
+                  <Link href="/book" className="w-full sm:w-auto sm:max-w-xs block">
+                    <Button variant="primary" className="w-full sm:w-auto sm:max-w-xs sm:px-8 text-sm gap-1.5">
+                      <Plus size={16} /> Book Appointment
+                    </Button>
+                  </Link>
+                ) : (
+                  <>
+                    <Button
+                      type="button"
+                      variant="primary"
+                      disabled={true}
+                      title={verificationNotice || ''}
+                      className="w-full sm:w-auto sm:max-w-xs sm:px-8 text-sm gap-1.5"
+                    >
+                      <Plus size={16} /> Book Appointment
+                    </Button>
+                    <p className="text-[11px] text-center text-body-muted max-w-xs">
+                      {verificationNotice}
+                    </p>
+                  </>
+                )}
               </div>
             )}
           </div>

@@ -16,7 +16,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { appointmentAPI } from '../../../lib/api';
+import { appointmentAPI, motherAPI } from '../../../lib/api';
 import {
   formatDate,
   formatTimeRange,
@@ -24,6 +24,7 @@ import {
   formatWhoFor,
 } from '../../../lib/dateTime';
 import EmergencyNotice from '../../../components/clinic/EmergencyNotice';
+import VerificationBanner, { getVerificationNotice } from '../../../components/clinic/VerificationBanner';
 import Card from '../../../components/ui/Card';
 import Button from '../../../components/ui/Button';
 import StatusBadge from '../../../components/ui/StatusBadge';
@@ -38,6 +39,8 @@ export default function AppointmentDetailPage() {
   const appointmentId = params?.id;
 
   const [appointment, setAppointment] = useState(null);
+  const [verificationStatus, setVerificationStatus] = useState('verified');
+  const [verificationNote, setVerificationNote] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -81,8 +84,16 @@ export default function AppointmentDetailPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await appointmentAPI.get(appointmentId);
+      const [res, profileRes] = await Promise.all([
+        appointmentAPI.get(appointmentId),
+        motherAPI.getProfile().catch(() => null),
+      ]);
       setAppointment(res?.data?.data || null);
+      const profileData = profileRes?.data?.data;
+      if (profileData) {
+        setVerificationStatus(profileData.verification_status || 'pending');
+        setVerificationNote(profileData.verification_note || null);
+      }
     } catch (err) {
       if (err?.response?.status === 403) {
         setError('You do not have permission to view this appointment.');
@@ -104,6 +115,8 @@ export default function AppointmentDetailPage() {
   }, [checkAuth, loadAppointment]);
 
   const canModify = appointment?.status === 'booked';
+  const isVerifiedAccount = verificationStatus === 'verified';
+  const verificationNotice = getVerificationNotice(verificationStatus, verificationNote);
 
   return (
     <div className="min-h-screen bg-clinic-50 pb-24">
@@ -149,6 +162,10 @@ export default function AppointmentDetailPage() {
           </Card>
         ) : appointment ? (
           <div className="space-y-4">
+            {!isVerifiedAccount && (
+              <VerificationBanner status={verificationStatus} note={verificationNote} />
+            )}
+
             {/* Main Card */}
             <Card className="p-5 space-y-4 shadow-sm">
               {/* Header with clinic & status */}
@@ -276,11 +293,18 @@ export default function AppointmentDetailPage() {
                 <div className="pt-2 space-y-2">
                   <Button
                     variant="primary"
+                    disabled={!isVerifiedAccount}
+                    title={!isVerifiedAccount ? verificationNotice || '' : ''}
                     onClick={() => setIsRescheduleOpen(true)}
                     className="w-full text-xs gap-1.5"
                   >
                     <RefreshCw size={15} /> Reschedule Appointment
                   </Button>
+                  {!isVerifiedAccount && (
+                    <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2.5">
+                      {verificationNotice}
+                    </p>
+                  )}
                   <Button
                     variant="ghost"
                     onClick={() => setIsCancelOpen(true)}

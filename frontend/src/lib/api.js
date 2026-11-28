@@ -67,11 +67,13 @@ api.interceptors.response.use(
       url.includes('/auth/register') ||
       url.includes('/auth/verify-otp') ||
       url.includes('/auth/resend-otp') ||
+      url.includes('/auth/activate') ||
       url.includes('/auth/refresh-token') ||
       url.endsWith('/login') ||
       url.endsWith('/register') ||
       url.endsWith('/verify-otp') ||
       url.endsWith('/resend-otp') ||
+      url.endsWith('/activate') ||
       url.endsWith('/refresh-token');
 
     if (isAuthEndpoint) {
@@ -124,6 +126,7 @@ export const authAPI = {
   verifyOTP: (data) => api.post('/auth/verify-otp', data),
   resendOTP: (data) => api.post('/auth/resend-otp', data),
   login: (data) => api.post('/auth/login', data),
+  activate: (data) => api.post('/auth/activate', data),
   refreshToken: (data) => api.post('/auth/refresh-token', data),
 };
 
@@ -131,6 +134,10 @@ export const authAPI = {
 export const motherAPI = {
   getProfile: () => api.get('/mothers/profile'),
   updateProfile: (data) => api.put('/mothers/profile', data),
+  getPendingVerification: () => api.get('/mothers/pending-verification'),
+  verify: (id, data = { id_checked: true }) => api.post(`/mothers/${id}/verify`, data),
+  reject: (id, data) => api.post(`/mothers/${id}/reject`, data),
+  issueActivationCode: (id) => api.post(`/mothers/${id}/activation-code`),
   getById: (id) => api.get(`/mothers/${id}`),
   search: (query) => api.get('/mothers/search', { params: { q: query } }),
   registerByStaff: (data) => api.post('/mothers', data),

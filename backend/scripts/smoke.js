@@ -85,11 +85,14 @@ async function runSmokeTest() {
   try {
     // 1. Register Mother
     const testPhone = `080${Math.floor(10000000 + Math.random() * 90000000)}`;
+    const testIdNum = `SMK/1/${Date.now().toString().slice(-6)}`;
     const regRes = await request('/auth/register', {
       method: 'POST',
       body: {
         phone: testPhone,
         name: 'Smoke Test Mother',
+        id_type: 'student',
+        id_number: testIdNum,
         password: 'Password123!',
         consent: true,
       },
@@ -121,6 +124,29 @@ async function runSmokeTest() {
     const motherToken = verifyRes.data.data.token;
     console.log('[PASS] Step 2: Verify OTP');
     passedCount++;
+
+    // Ensure throwaway Smoke Test Mother is ID-verified before booking
+    const adminPreLoginRes = await request('/auth/login', {
+      method: 'POST',
+      body: {
+        phone: '+2340000000001',
+        password: 'password123',
+      },
+    });
+    if (adminPreLoginRes.status !== 200 || !adminPreLoginRes.data?.data?.token) {
+      console.log(`[FAIL] Admin Login for mother ID verification - Status ${adminPreLoginRes.status}`);
+      process.exit(1);
+    }
+    const adminToken = adminPreLoginRes.data.data.token;
+    const idVerifyRes = await request(`/mothers/${motherId}/verify`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: { id_checked: true },
+    });
+    if (idVerifyRes.status !== 200) {
+      console.log(`[FAIL] Desk ID Verification for smoke mother - Status ${idVerifyRes.status}: ${JSON.stringify(idVerifyRes.data)}`);
+      process.exit(1);
+    }
 
     // 3. Add Baby
     const babyRes = await request('/babies', {
@@ -208,21 +234,6 @@ async function runSmokeTest() {
     console.log('[PASS] Step 5: Book Appointment');
     passedCount++;
 
-    // Login as Admin for Staff Actions (Admin has front_desk, doctor, midwife, admin capabilities)
-    const adminLoginRes = await request('/auth/login', {
-      method: 'POST',
-      body: {
-        phone: '+2340000000001',
-        password: 'password123',
-      },
-    });
-
-    if (adminLoginRes.status !== 200 || !adminLoginRes.data?.data?.token) {
-      console.log(`[FAIL] Staff Login for checks - Status ${adminLoginRes.status}`);
-      process.exit(1);
-    }
-    const adminToken = adminLoginRes.data.data.token;
-
     // 6. Walk-in Slots Filtering Check
     const motherSlotsRes = await request(`/clinics/${clinic.id}/slots?date=${today}`, {
       headers: { Authorization: `Bearer ${motherToken}` },
@@ -247,7 +258,14 @@ async function runSmokeTest() {
     const testPhone2 = `080${Date.now().toString().slice(-6)}${Math.floor(10 + Math.random() * 90)}`;
     const reg2Res = await request('/auth/register', {
       method: 'POST',
-      body: { phone: testPhone2, name: 'Smoke Mother Two', password: 'Password123!', consent: true },
+      body: {
+        phone: testPhone2,
+        name: 'Smoke Mother Two',
+        id_type: 'staff',
+        id_number: `SMK/2/${Date.now().toString().slice(-6)}`,
+        password: 'Password123!',
+        consent: true,
+      },
     });
     if (reg2Res.status !== 201 || !reg2Res.data?.data?.motherId) {
       console.log(`[FAIL] Step 7: Register Mother 2 - Status ${reg2Res.status}: ${JSON.stringify(reg2Res.data)}`);
@@ -363,9 +381,11 @@ async function runSmokeTest() {
         await db('schedule_slots').where('id', tempWalkinSlotId).del();
       }
       if (motherId) {
+        await db('audit_logs').where('user_id', motherId).del();
         await db('mothers').where('id', motherId).del();
       }
       if (m2Id) {
+        await db('audit_logs').where('user_id', m2Id).del();
         await db('mothers').where('id', m2Id).del();
       }
       await db.destroy();

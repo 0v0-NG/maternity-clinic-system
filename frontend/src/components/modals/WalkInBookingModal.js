@@ -30,6 +30,7 @@ import Card from '../ui/Card';
 import Button from '../ui/Button';
 import Skeleton from '../ui/Skeleton';
 import SlotPicker from '../clinic/SlotPicker';
+import { VerificationStatusBadge } from '../clinic/VerificationBanner';
 
 export default function WalkInBookingModal({
   isOpen,
@@ -58,6 +59,9 @@ export default function WalkInBookingModal({
   const [showRegisterForm, setShowRegisterForm] = useState(false);
   const [regName, setRegName] = useState('');
   const [regPhone, setRegPhone] = useState('');
+  const [regIdType, setRegIdType] = useState('student');
+  const [regIdNumber, setRegIdNumber] = useState('');
+  const [regIdChecked, setRegIdChecked] = useState(false);
   const [regHospitalId, setRegHospitalId] = useState('');
   const [regHmoNumber, setRegHmoNumber] = useState('');
   const [regConsent, setRegConsent] = useState(false);
@@ -110,6 +114,9 @@ export default function WalkInBookingModal({
       setShowRegisterForm(false);
       setRegName('');
       setRegPhone('');
+      setRegIdType('student');
+      setRegIdNumber('');
+      setRegIdChecked(false);
       setRegHospitalId('');
       setRegHmoNumber('');
       setRegConsent(false);
@@ -180,6 +187,19 @@ export default function WalkInBookingModal({
       setRegError('Phone number is required.');
       return;
     }
+    if (!['student', 'staff'].includes(regIdType)) {
+      setRegError('Please select Student or Staff.');
+      return;
+    }
+    const cleanId = regIdNumber.trim();
+    if (!/^[A-Za-z0-9/-]{3,30}$/.test(cleanId)) {
+      setRegError('ID number must be 3 to 30 characters using letters, digits, / and - only.');
+      return;
+    }
+    if (!regIdChecked) {
+      setRegError('Please confirm that you checked the original ID card.');
+      return;
+    }
     if (!regConsent) {
       setRegError('Patient verbal consent is required for staff registration.');
       return;
@@ -192,6 +212,9 @@ export default function WalkInBookingModal({
       const res = await motherAPI.registerByStaff({
         name: regName.trim(),
         phone: regPhone.trim(),
+        id_type: regIdType,
+        id_number: cleanId,
+        id_checked: true,
         hospital_id: regHospitalId.trim() || undefined,
         hmo_number: regHmoNumber.trim() || undefined,
         consent_confirmed: true,
@@ -206,9 +229,11 @@ export default function WalkInBookingModal({
       setStep(2);
     } catch (err) {
       const code = getErrorCode(err);
+      const serverMsg = err?.response?.data?.error?.message || err?.response?.data?.message || '';
       if (code === 'CONFLICT') {
         setRegError(
-          'A patient with this phone number is already registered. Please search for her instead.'
+          serverMsg ||
+            'A patient with this phone number is already registered. Please search for her instead.'
         );
       } else if (code === 'CONSENT_REQUIRED') {
         setRegError('Patient verbal consent is required for staff registration.');
@@ -284,6 +309,9 @@ export default function WalkInBookingModal({
 
   const canProceedStep2 = () => {
     if (!selectedClinic) return false;
+    if (selectedMother?.verification_status && selectedMother.verification_status !== 'verified') {
+      return false;
+    }
     if (isPostnatal && (bookingType === 'baby' || bookingType === 'both')) {
       return selectedBabies.length > 0;
     }
@@ -336,6 +364,10 @@ export default function WalkInBookingModal({
         setBookingError('This slot is reserved. Please choose another.');
       } else if (code === 'VALIDATION_ERROR') {
         setBookingError('Please check all fields and try again.');
+      } else if (code === 'ACCOUNT_NOT_VERIFIED') {
+        setBookingError(
+          'This mother account is not verified yet. Please verify her student or staff ID at the front desk first.'
+        );
       } else if (code === 'FORBIDDEN') {
         setBookingError('You do not have permission to book this appointment.');
       } else {
@@ -438,7 +470,7 @@ export default function WalkInBookingModal({
                         type="text"
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder="Search by name, phone, folder number, or NHIS number..."
+                        placeholder="Name, phone, NHIS, folder or ID number"
                         className="w-full text-xs pl-9 pr-4 py-2.5 bg-white border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500 shadow-xs"
                         autoFocus
                       />
@@ -475,10 +507,11 @@ export default function WalkInBookingModal({
                               <User size={16} />
                             </div>
                             <div>
-                              <div className="flex items-center gap-2">
+                              <div className="flex flex-wrap items-center gap-1.5">
                                 <span className="font-bold text-xs text-body">
                                   {m.name}
                                 </span>
+                                <VerificationStatusBadge status={m.verification_status} />
                                 {m.registered_by_staff && (
                                   <span className="text-[9px] bg-clinic-100 text-primary-800 px-1.5 py-0.5 rounded-full font-bold">
                                     Desk Reg
@@ -486,7 +519,9 @@ export default function WalkInBookingModal({
                                 )}
                               </div>
                               <p className="text-[11px] text-body-muted">
-                                Phone: <strong>{m.phone}</strong>
+                                Phone: <strong>{m.phone}</strong> ·{' '}
+                                <span className="capitalize">{m.id_type || 'ID'}</span>:{' '}
+                                <strong>{m.id_number || 'None'}</strong>
                               </p>
                               <p className="text-[11px] text-body-muted">
                                 Folder: <strong>{m.hospital_id || 'None'}</strong> · NHIS:{' '}
@@ -600,6 +635,56 @@ export default function WalkInBookingModal({
                     />
                   </div>
 
+                  {/* Student / Staff choice & ID number */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <span className="block text-xs font-bold text-body">
+                        Patient Category *
+                      </span>
+                      <div className="grid grid-cols-2 gap-2">
+                        {[
+                          { value: 'student', label: 'Student' },
+                          { value: 'staff', label: 'Staff' },
+                        ].map((opt) => (
+                          <label
+                            key={opt.value}
+                            className={`flex items-center gap-2 px-3 py-2 rounded-lg border cursor-pointer text-xs font-semibold ${
+                              regIdType === opt.value
+                                ? 'border-primary-500 bg-primary-50 text-clinic-dark'
+                                : 'border-border bg-white text-body'
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name="walkin_id_type"
+                              value={opt.value}
+                              checked={regIdType === opt.value}
+                              onChange={(e) => setRegIdType(e.target.value)}
+                              className="text-primary-600 focus:ring-primary-500"
+                            />
+                            <span>{opt.label}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="block text-xs font-bold text-body">
+                        {regIdType === 'staff' ? 'Staff number *' : 'Student registration number *'}
+                      </label>
+                      <input
+                        type="text"
+                        value={regIdNumber}
+                        onChange={(e) => setRegIdNumber(e.target.value)}
+                        placeholder={regIdType === 'staff' ? 'Enter staff number' : 'Enter student reg. number'}
+                        minLength={3}
+                        maxLength={30}
+                        className="w-full text-xs px-3 py-2 bg-white border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500"
+                        required
+                      />
+                    </div>
+                  </div>
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1">
                       <label className="block text-xs font-bold text-body">
@@ -626,6 +711,20 @@ export default function WalkInBookingModal({
                       />
                     </div>
                   </div>
+
+                  {/* Required Original ID Check Checkbox */}
+                  <label className="flex items-start gap-2.5 p-3 rounded-xl border border-amber-200 bg-amber-50/50 cursor-pointer text-xs select-none">
+                    <input
+                      type="checkbox"
+                      checked={regIdChecked}
+                      onChange={(e) => setRegIdChecked(e.target.checked)}
+                      className="mt-0.5 rounded text-primary-600 focus:ring-primary-500 w-4 h-4"
+                      required
+                    />
+                    <span className="text-body font-medium leading-relaxed">
+                      I checked the original ID
+                    </span>
+                  </label>
 
                   {/* Required Consent Checkbox */}
                   <label className="flex items-start gap-2.5 p-3 rounded-xl border border-primary-200 bg-primary-50/50 cursor-pointer text-xs select-none">
@@ -654,7 +753,7 @@ export default function WalkInBookingModal({
                     <Button
                       type="submit"
                       variant="primary"
-                      disabled={isRegistering || !regConsent}
+                      disabled={isRegistering || !regConsent || !regIdChecked}
                       className="text-xs h-9 px-5 font-bold"
                     >
                       {isRegistering ? 'Saving...' : 'Save'}
@@ -689,6 +788,15 @@ export default function WalkInBookingModal({
                   Change
                 </button>
               </div>
+
+              {selectedMother?.verification_status && selectedMother.verification_status !== 'verified' && (
+                <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-900 flex items-start gap-2">
+                  <AlertCircle size={16} className="text-red-600 flex-shrink-0 mt-0.5" />
+                  <span>
+                    This mother account is not verified yet (status: <strong className="capitalize">{selectedMother.verification_status}</strong>). Please verify her student or staff ID at the front desk first before booking.
+                  </span>
+                </div>
+              )}
 
               {/* Clinic Selection */}
               <div className="space-y-2">

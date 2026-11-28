@@ -9,7 +9,7 @@ A full-stack, web-based appointment scheduling and live queue management system 
 - **Frontend:** Next.js 14 (App Router), React 18, Tailwind CSS, Lucide Icons
 - **Backend:** Node.js, Express, Knex.js query builder
 - **Database:** PostgreSQL (Neon serverless) with SQLite local fallback
-- **Authentication:** JWT with role-based access control (`mother`, `front_desk`, `midwife`, `doctor`, `admin`) & bcrypt password hashing
+- **Authentication:** JWT with role-based access control (`mother`, `front_desk`, `midwife`, `doctor`, `admin`), bcrypt password hashing, and in-person student/staff ID verification + single-use activation code flow (`/activate`)
 - **SMS Gateway:** Termii SMS API with automatic local simulation fallback
 - **Task Scheduler:** `node-cron` for automated 24-hour and 2-hour appointment reminders
 
@@ -173,6 +173,6 @@ All seeded accounts use password: `password123`
 | **Doctor** | Dr. Adebayo | `+2340000000002` |
 | **Midwife** | Nurse Fatima | `+2340000000003` |
 | **Front Desk** | Mr. Chukwu | `+2340000000004` |
-| **Test Mother** | Fatima Bello | `+2348012345678` |
+| **Test Mother** | Mrs. Amina Bello (Verified Student ID `CST/20/SWE/0001`) | `+2348012345678` |
 
-*(Note: The login page includes 1-click test buttons to populate credentials for any role instantly).*
+*(Note: Self-registered accounts start with `verification_status: pending` until checked in person at the front desk. Desk-registered mothers are created verified and can activate their online login at `/activate` using a one-time 8-character code issued by the front desk. The login page includes 1-click test buttons when `NEXT_PUBLIC_DEMO_MODE=true`.)*

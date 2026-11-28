@@ -109,7 +109,13 @@ exports.seed = async function (knex) {
     password_hash: passwordHash,
     hospital_id: 'HOSP-00123',
     hmo_number: 'HMO-456',
+    id_type: 'student',
+    id_number: 'CST/20/SWE/0001',
+    verification_status: 'verified',
+    verified_by: frontDeskId,
+    verified_at: new Date(),
     is_verified: true,
+    consent_at: new Date(),
     role: 'mother',
   });
 

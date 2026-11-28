@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const { v4: uuidv4 } = require('uuid');
 const {
   LAGOS_TIMEZONE,
@@ -7,6 +8,10 @@ const {
   isWithinCutoffLagos,
   getReminderWindowLagos,
 } = require('./timezone');
+
+// Unambiguous uppercase alphanumeric alphabet (excludes 0, O, 1, I, L)
+const ACTIVATION_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const ID_NUMBER_REGEX = /^[A-Za-z0-9/-]{3,30}$/;
 
 /**
  * Generate a queue number for a clinic on a given date.
@@ -74,12 +79,63 @@ const isWithinCutoff = (appointmentDate, startTimeOrCutoff, cutoffHours = 4) => 
  */
 const generateId = () => uuidv4();
 
+/**
+ * Generate a cryptographically random activation code without look-alike characters.
+ * @param {number} [length=8]
+ * @returns {string}
+ */
+const generateActivationCode = (length = 8) => {
+  let code = '';
+  for (let i = 0; i < length; i++) {
+    code += ACTIVATION_CODE_ALPHABET[crypto.randomInt(0, ACTIVATION_CODE_ALPHABET.length)];
+  }
+  return code;
+};
+
+/**
+ * Parse a timestamp returned from either PostgreSQL or SQLite into a Date.
+ * @param {Date|string|number|null} val
+ * @returns {Date|null}
+ */
+const parseDbTimestamp = (val) => {
+  if (!val) return null;
+  if (val instanceof Date) return val;
+  if (typeof val === 'number') return new Date(val);
+  if (typeof val === 'string' && /^\d+$/.test(val)) return new Date(Number(val));
+  return new Date(val);
+};
+
+/**
+ * Detect database unique constraint violations caused by duplicate id_number.
+ * @param {Error} err
+ * @returns {boolean}
+ */
+const isDuplicateIdNumberError = (err) => {
+  if (!err) return false;
+  const isUniqueCode =
+    err.code === '23505' ||
+    err.code === 'SQLITE_CONSTRAINT' ||
+    err.code === 'SQLITE_CONSTRAINT_UNIQUE' ||
+    (err.message && err.message.toLowerCase().includes('unique constraint'));
+  if (!isUniqueCode) return false;
+  return Boolean(
+    (err.constraint && err.constraint.includes('id_number')) ||
+      (err.detail && err.detail.includes('id_number')) ||
+      (err.message && (err.message.includes('id_number') || err.message.includes('idx_mothers_id_number_unique')))
+  );
+};
+
 module.exports = {
   generateQueueNumber,
   formatPhone,
   generateOTP,
   isWithinCutoff,
   generateId,
+  generateActivationCode,
+  parseDbTimestamp,
+  isDuplicateIdNumberError,
+  ID_NUMBER_REGEX,
+  ACTIVATION_CODE_ALPHABET,
   LAGOS_TIMEZONE,
   getLagosToday,
   formatLagosDateTime,

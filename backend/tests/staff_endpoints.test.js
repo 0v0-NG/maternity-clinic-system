@@ -52,6 +52,10 @@ describe('Staff Endpoints: Appointment Details, Search, Desk Registration, and B
         phone: phoneMother1,
         name: 'Amina Bello',
         password_hash: 'hash',
+        id_type: 'student',
+        id_number: 'STF-EP-1001',
+        verification_status: 'verified',
+        verified_at: new Date(),
         is_verified: true,
         consent_at: new Date(),
         role: 'mother',
@@ -62,6 +66,10 @@ describe('Staff Endpoints: Appointment Details, Search, Desk Registration, and B
         phone: phoneMother2,
         name: 'Chidinma Okonkwo',
         password_hash: 'hash',
+        id_type: 'staff',
+        id_number: 'STF-EP-1002',
+        verification_status: 'verified',
+        verified_at: new Date(),
         is_verified: true,
         consent_at: new Date(),
         role: 'mother',
@@ -282,6 +290,10 @@ describe('Staff Endpoints: Appointment Details, Search, Desk Registration, and B
           phone: `+23489999999${String(i).padStart(2, '0')}`,
           name: `BatchTest Patient ${i}`,
           password_hash: 'hash',
+          id_type: 'student',
+          id_number: `BATCH-${String(i).padStart(3, '0')}`,
+          verification_status: 'verified',
+          verified_at: new Date(),
           is_verified: true,
           consent_at: new Date(),
           role: 'mother',
@@ -299,8 +311,9 @@ describe('Staff Endpoints: Appointment Details, Search, Desk Registration, and B
     });
   });
 
-  describe('4. Desk registration rules (consent, duplicate phone, registered_by_staff)', () => {
+  describe('4. Desk registration rules (consent, duplicate phone, id_checked, registered_by_staff)', () => {
     const uniquePhone = `+23481${Math.floor(10000000 + Math.random() * 90000000)}`;
+    const uniqueIdNumber = `DESK/${Math.floor(1000 + Math.random() * 9000)}`;
 
     it('should reject registration when consent_confirmed is missing or false with 400 CONSENT_REQUIRED', async () => {
       const res = await request(app)
@@ -309,6 +322,9 @@ describe('Staff Endpoints: Appointment Details, Search, Desk Registration, and B
         .send({
           name: 'Blessing Okon',
           phone: uniquePhone,
+          id_type: 'student',
+          id_number: uniqueIdNumber,
+          id_checked: true,
           consent_confirmed: false,
         });
 
@@ -324,6 +340,9 @@ describe('Staff Endpoints: Appointment Details, Search, Desk Registration, and B
         .send({
           name: 'Duplicate Patient',
           phone: phoneMother1, // already registered
+          id_type: 'student',
+          id_number: `DUP-${Math.floor(1000 + Math.random() * 9000)}`,
+          id_checked: true,
           consent_confirmed: true,
         });
 
@@ -332,13 +351,33 @@ describe('Staff Endpoints: Appointment Details, Search, Desk Registration, and B
       expect(res.body.error.message).toBe('A patient with this phone number is already registered. Please search for her instead.');
     });
 
-    it('should successfully register a mother with registered_by_staff = true and return 201', async () => {
+    it('should reject desk registration without id_checked: true with 400 BAD_REQUEST', async () => {
+      const res = await request(app)
+        .post('/api/mothers')
+        .set('Authorization', `Bearer ${frontDeskToken}`)
+        .send({
+          name: 'Unchecked ID Mother',
+          phone: `+23481${Math.floor(10000000 + Math.random() * 90000000)}`,
+          id_type: 'student',
+          id_number: `UNCHK-${Math.floor(1000 + Math.random() * 9000)}`,
+          id_checked: false,
+          consent_confirmed: true,
+        });
+
+      expect(res.statusCode).toBe(400);
+      expect(res.body.error.code).toBe('BAD_REQUEST');
+    });
+
+    it('should successfully register a mother with registered_by_staff = true, verification_status = verified, and return 201', async () => {
       const res = await request(app)
         .post('/api/mothers')
         .set('Authorization', `Bearer ${frontDeskToken}`)
         .send({
           name: 'Blessing Okon',
           phone: uniquePhone,
+          id_type: 'student',
+          id_number: uniqueIdNumber,
+          id_checked: true,
           hospital_id: 'HOSP-1234',
           hmo_number: 'HMO-5678',
           consent_confirmed: true,
@@ -348,6 +387,9 @@ describe('Staff Endpoints: Appointment Details, Search, Desk Registration, and B
       expect(res.body.success).toBe(true);
       expect(res.body.data.name).toBe('Blessing Okon');
       expect(res.body.data.phone).toBe(uniquePhone);
+      expect(res.body.data.id_type).toBe('student');
+      expect(res.body.data.id_number).toBe(uniqueIdNumber);
+      expect(res.body.data.verification_status).toBe('verified');
       expect(res.body.data.hospital_id).toBe('HOSP-1234');
       expect(res.body.data.hmo_number).toBe('HMO-5678');
       expect(res.body.data.registered_by_staff).toBe(true);
@@ -357,6 +399,8 @@ describe('Staff Endpoints: Appointment Details, Search, Desk Registration, and B
       const motherInDb = await db('mothers').where('id', res.body.data.id).first();
       expect(motherInDb).toBeDefined();
       expect(motherInDb.is_verified).toBeTruthy();
+      expect(motherInDb.verification_status).toBe('verified');
+      expect(motherInDb.verified_by).toBe(staffFrontDeskId);
       expect(Boolean(motherInDb.registered_by_staff)).toBe(true);
     });
   });
@@ -370,6 +414,9 @@ describe('Staff Endpoints: Appointment Details, Search, Desk Registration, and B
         .send({
           name: 'Desk Mother',
           phone: deskPhone,
+          id_type: 'staff',
+          id_number: `DSK-LOGIN-${Math.floor(1000 + Math.random() * 9000)}`,
+          id_checked: true,
           consent_confirmed: true,
         });
 
@@ -430,6 +477,9 @@ describe('Staff Endpoints: Appointment Details, Search, Desk Registration, and B
         .send({
           name: 'Zainab Ahmed',
           phone: flowPhone,
+          id_type: 'student',
+          id_number: `ZNB/${Math.floor(1000 + Math.random() * 9000)}`,
+          id_checked: true,
           hospital_id: 'HOSP-ZAINAB-1',
           hmo_number: 'HMO-ZAINAB-1',
           consent_confirmed: true,

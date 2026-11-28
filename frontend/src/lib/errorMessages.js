@@ -1,9 +1,14 @@
 // Maps every backend error.code in API_CONTRACT.md to a friendly Plain English message.
-// Always branch on error.code, never on message text.
+// Always branch on error.code, never on message text (except disambiguating CONFLICT sub-cases).
 export const errorMessages = {
   VALIDATION_ERROR: 'Please check your entry and try again.',
   UNAUTHORIZED: 'Your session has expired. Please log in again.',
   INVALID_CREDENTIALS: 'Invalid phone number or password. Please try again.',
+  INVALID_ACTIVATION: 'Invalid phone number or code',
+  ACCOUNT_NOT_VERIFIED:
+    'Your account is waiting for verification. Please bring your student or staff ID card to the clinic registration desk.',
+  DUPLICATE_ID:
+    'An account with this number already exists. Please visit the clinic registration desk.',
   FORBIDDEN: 'You do not have permission to do this.',
   NOT_FOUND: 'The item you are looking for could not be found.',
   CONFLICT: 'A patient with this phone number is already registered. Please search for her instead.',
@@ -35,6 +40,27 @@ export function getErrorCode(error) {
 // Return a friendly message for an error, falling back to a generic one.
 export function getErrorMessage(error, fallback = 'Something went wrong. Please try again.') {
   const code = getErrorCode(error);
+  const serverMsg = error?.response?.data?.error?.message || error?.response?.data?.message || '';
+
+  if (code === 'CONFLICT') {
+    if (serverMsg.includes('visit the clinic registration desk')) {
+      return errorMessages.DUPLICATE_ID;
+    }
+    if (serverMsg.includes('ID number')) {
+      return serverMsg;
+    }
+    if (serverMsg.includes('phone number already exists')) {
+      return serverMsg;
+    }
+  }
+
+  if (code === 'ACCOUNT_NOT_VERIFIED') {
+    if (serverMsg && (serverMsg.includes('rejected') || serverMsg.includes('front desk first'))) {
+      return serverMsg;
+    }
+    return errorMessages.ACCOUNT_NOT_VERIFIED;
+  }
+
   if (code && errorMessages[code]) {
     return errorMessages[code];
   }

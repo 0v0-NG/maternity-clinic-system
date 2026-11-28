@@ -17,9 +17,10 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { clinicInfoAPI } from '../../lib/api';
+import { clinicInfoAPI, motherAPI } from '../../lib/api';
 import { getErrorMessage } from '../../lib/errorMessages';
 import EmergencyNotice from '../../components/clinic/EmergencyNotice';
+import { getVerificationNotice } from '../../components/clinic/VerificationBanner';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import Skeleton from '../../components/ui/Skeleton';
@@ -28,6 +29,8 @@ import MotherBottomNav from '../../components/clinic/MotherBottomNav';
 export default function ClinicInfoPage() {
   const router = useRouter();
   const [info, setInfo] = useState(null);
+  const [verificationStatus, setVerificationStatus] = useState('verified');
+  const [verificationNote, setVerificationNote] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -64,8 +67,16 @@ export default function ClinicInfoPage() {
     setLoading(true);
     setError('');
     try {
-      const res = await clinicInfoAPI.get();
+      const [res, profileRes] = await Promise.all([
+        clinicInfoAPI.get(),
+        motherAPI.getProfile().catch(() => null),
+      ]);
       setInfo(res?.data?.data || null);
+      const profileData = profileRes?.data?.data;
+      if (profileData) {
+        setVerificationStatus(profileData.verification_status || 'pending');
+        setVerificationNote(profileData.verification_note || null);
+      }
     } catch (err) {
       const msg = getErrorMessage(err, 'Failed to load clinic information.');
       setError(msg);
@@ -334,12 +345,29 @@ export default function ClinicInfoPage() {
             </div>
 
             {/* Book Appointment CTA */}
-            <div className="pt-2 flex justify-center">
-              <Link href="/book" className="w-full sm:w-auto sm:max-w-xs block">
-                <Button variant="primary" className="w-full sm:w-auto sm:max-w-xs sm:px-8 text-sm gap-1.5">
-                  <Plus size={16} /> Book Appointment
-                </Button>
-              </Link>
+            <div className="pt-2 flex flex-col items-center gap-1.5">
+              {verificationStatus === 'verified' ? (
+                <Link href="/book" className="w-full sm:w-auto sm:max-w-xs block">
+                  <Button variant="primary" className="w-full sm:w-auto sm:max-w-xs sm:px-8 text-sm gap-1.5">
+                    <Plus size={16} /> Book Appointment
+                  </Button>
+                </Link>
+              ) : (
+                <>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    disabled={true}
+                    title={getVerificationNotice(verificationStatus, verificationNote) || ''}
+                    className="w-full sm:w-auto sm:max-w-xs sm:px-8 text-sm gap-1.5"
+                  >
+                    <Plus size={16} /> Book Appointment
+                  </Button>
+                  <p className="text-[11px] text-center text-body-muted max-w-xs">
+                    {getVerificationNotice(verificationStatus, verificationNote)}
+                  </p>
+                </>
+              )}
             </div>
           </>
         )}

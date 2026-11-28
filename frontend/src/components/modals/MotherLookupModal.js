@@ -11,7 +11,11 @@ import {
   ArrowLeft,
   CalendarPlus,
   Clock,
+  KeyRound,
+  Copy,
+  Check,
 } from 'lucide-react';
+import toast from 'react-hot-toast';
 import { motherAPI } from '../../lib/api';
 import { getErrorMessage } from '../../lib/errorMessages';
 import { formatDate, formatTimeRange, formatWhoFor, getLagosToday } from '../../lib/dateTime';
@@ -19,6 +23,7 @@ import Card from '../ui/Card';
 import Button from '../ui/Button';
 import Skeleton from '../ui/Skeleton';
 import StatusBadge from '../ui/StatusBadge';
+import { VerificationStatusBadge } from '../clinic/VerificationBanner';
 
 export default function MotherLookupModal({
   isOpen,
@@ -37,6 +42,12 @@ export default function MotherLookupModal({
   const [isLoadingProfile, setIsLoadingProfile] = useState(false);
   const [profileError, setProfileError] = useState('');
 
+  // Issue activation code flow
+  const [showCodeConfirm, setShowCodeConfirm] = useState(false);
+  const [isIssuingCode, setIsIssuingCode] = useState(false);
+  const [issuedCodeData, setIssuedCodeData] = useState(null);
+  const [codeCopied, setCodeCopied] = useState(false);
+
   // Reset state when modal opens
   useEffect(() => {
     if (isOpen) {
@@ -49,6 +60,10 @@ export default function MotherLookupModal({
       setMotherProfile(null);
       setIsLoadingProfile(false);
       setProfileError('');
+      setShowCodeConfirm(false);
+      setIsIssuingCode(false);
+      setIssuedCodeData(null);
+      setCodeCopied(false);
     }
   }, [isOpen]);
 
@@ -89,6 +104,9 @@ export default function MotherLookupModal({
     setSelectedMotherId(id);
     setIsLoadingProfile(true);
     setProfileError('');
+    setShowCodeConfirm(false);
+    setIssuedCodeData(null);
+    setCodeCopied(false);
     try {
       const res = await motherAPI.getById(id);
       setMotherProfile(res?.data?.data || null);
@@ -96,6 +114,35 @@ export default function MotherLookupModal({
       setProfileError(getErrorMessage(err, 'Failed to load mother profile.'));
     } finally {
       setIsLoadingProfile(false);
+    }
+  };
+
+  const handleIssueActivationCode = async () => {
+    if (!motherProfile || isIssuingCode) return;
+    setIsIssuingCode(true);
+    try {
+      const res = await motherAPI.issueActivationCode(motherProfile.id);
+      const data = res?.data?.data;
+      setShowCodeConfirm(false);
+      setIssuedCodeData(data || null);
+      setCodeCopied(false);
+      toast.success('Activation code generated.');
+    } catch (err) {
+      toast.error(getErrorMessage(err, 'Failed to generate activation code.'));
+      setShowCodeConfirm(false);
+    } finally {
+      setIsIssuingCode(false);
+    }
+  };
+
+  const handleCopyCode = async () => {
+    if (!issuedCodeData?.code) return;
+    try {
+      await navigator.clipboard.writeText(issuedCodeData.code);
+      setCodeCopied(true);
+      toast.success('Code copied to clipboard.');
+    } catch {
+      toast.error('Please copy the code manually.');
     }
   };
 
@@ -147,7 +194,7 @@ export default function MotherLookupModal({
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search by name, phone, folder number, or NHIS number..."
+                    placeholder="Name, phone, NHIS, folder or ID number"
                     className="w-full text-xs pl-9 pr-4 py-2.5 bg-white border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500 shadow-xs"
                     autoFocus
                   />
@@ -183,11 +230,16 @@ export default function MotherLookupModal({
                           <User size={16} />
                         </div>
                         <div>
-                          <span className="font-bold text-xs text-body block">
-                            {m.name}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-bold text-xs text-body">
+                              {m.name}
+                            </span>
+                            <VerificationStatusBadge status={m.verification_status} />
+                          </div>
                           <p className="text-[11px] text-body-muted">
-                            Phone: <strong>{m.phone}</strong>
+                            Phone: <strong>{m.phone}</strong> ·{' '}
+                            <span className="capitalize">{m.id_type || 'ID'}</span>:{' '}
+                            <strong>{m.id_number || 'None'}</strong>
                           </p>
                           <p className="text-[11px] text-body-muted">
                             Folder: <strong>{m.hospital_id || 'None'}</strong> · NHIS:{' '}
@@ -216,6 +268,8 @@ export default function MotherLookupModal({
                 onClick={() => {
                   setSelectedMotherId(null);
                   setMotherProfile(null);
+                  setShowCodeConfirm(false);
+                  setIssuedCodeData(null);
                 }}
                 className="text-xs text-primary-700 font-bold hover:underline flex items-center gap-1"
               >
@@ -250,14 +304,33 @@ export default function MotherLookupModal({
                           </p>
                         </div>
                       </div>
-                      {motherProfile.registered_by_staff && (
-                        <span className="text-[10px] bg-primary-100 text-primary-800 border border-primary-200 px-2 py-0.5 rounded-full font-bold">
-                          Desk Registered
-                        </span>
-                      )}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <VerificationStatusBadge status={motherProfile.verification_status} />
+                        {motherProfile.registered_by_staff && (
+                          <span className="text-[10px] bg-primary-100 text-primary-800 border border-primary-200 px-2 py-0.5 rounded-full font-bold">
+                            Desk Registered
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     <div className="grid grid-cols-2 gap-3 pt-2 border-t border-border text-xs">
+                      <div>
+                        <span className="text-body-muted text-[11px] block">
+                          ID Type
+                        </span>
+                        <strong className="text-body capitalize">
+                          {motherProfile.id_type || 'Not specified'}
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-body-muted text-[11px] block">
+                          ID Number
+                        </span>
+                        <strong className="text-body">
+                          {motherProfile.id_number || 'None'}
+                        </strong>
+                      </div>
                       <div>
                         <span className="text-body-muted text-[11px] block">
                           Folder number
@@ -284,6 +357,15 @@ export default function MotherLookupModal({
                       </div>
                     </div>
                   </Card>
+
+                  {motherProfile.verification_status !== 'verified' && (
+                    <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 flex items-start gap-2">
+                      <AlertCircle size={15} className="text-amber-600 flex-shrink-0 mt-0.5" />
+                      <span>
+                        Account status is <strong className="capitalize">{motherProfile.verification_status}</strong>. Verify her student or staff ID at the front desk before booking or issuing an activation code.
+                      </span>
+                    </div>
+                  )}
 
                   {/* Registered Babies List */}
                   <div className="space-y-2">
@@ -388,12 +470,25 @@ export default function MotherLookupModal({
                     )}
                   </div>
 
-                  {/* Book appointment button */}
-                  {onBookForMother && (
-                    <div className="pt-2">
+                  {/* Actions: Issue Activation Code & Book Appointment */}
+                  <div className="pt-2 space-y-2.5">
+                    {motherProfile.verification_status === 'verified' && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        onClick={() => setShowCodeConfirm(true)}
+                        className="w-full text-xs h-9 font-bold gap-1.5"
+                      >
+                        <KeyRound size={15} />
+                        Issue activation code
+                      </Button>
+                    )}
+
+                    {onBookForMother && (
                       <Button
                         type="button"
                         variant="primary"
+                        disabled={motherProfile.verification_status !== 'verified'}
                         onClick={() => {
                           onBookForMother(motherProfile);
                           onClose();
@@ -403,20 +498,119 @@ export default function MotherLookupModal({
                         <CalendarPlus size={15} />
                         Book appointment for {motherProfile.name}
                       </Button>
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </div>
               ) : null}
             </div>
           )}
         </div>
 
+        {/* Confirmation Dialog for Issuing Activation Code */}
+        {showCodeConfirm && motherProfile && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 z-[60] bg-black/50 flex items-center justify-center p-4"
+          >
+            <div className="bg-white rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-xl">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-primary-100 text-primary-700 flex items-center justify-center flex-shrink-0">
+                  <KeyRound size={20} />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-body">Issue Activation Code?</h3>
+                  <p className="text-xs text-body-muted mt-1 leading-relaxed">
+                    Generate a new single-use 24-hour activation code for <strong>{motherProfile.name}</strong>? Any earlier unused code will be replaced.
+                  </p>
+                </div>
+              </div>
+              <div className="flex gap-2.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={isIssuingCode}
+                  onClick={() => setShowCodeConfirm(false)}
+                  className="flex-1 text-xs h-9"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  disabled={isIssuingCode}
+                  onClick={handleIssueActivationCode}
+                  className="flex-1 text-xs h-9 font-bold"
+                >
+                  {isIssuingCode ? 'Generating...' : 'Confirm'}
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* One-Time Activation Code Display Dialog */}
+        {issuedCodeData && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 z-[60] bg-black/60 flex items-center justify-center p-4"
+          >
+            <div className="bg-white rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-2xl border border-primary-200">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-primary-100 text-primary-700 flex items-center justify-center flex-shrink-0">
+                  <KeyRound size={20} />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-body">Activation Code</h3>
+                  <p className="text-xs text-body-muted mt-0.5">
+                    For {motherProfile?.name} ({motherProfile?.phone})
+                  </p>
+                </div>
+              </div>
+
+              <div className="bg-clinic-50 border border-primary-200 rounded-xl p-4 text-center space-y-2">
+                <p className="text-2xl font-mono font-black tracking-[0.25em] text-clinic-dark select-all">
+                  {issuedCodeData.code}
+                </p>
+                <button
+                  type="button"
+                  onClick={handleCopyCode}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary-700 hover:underline"
+                >
+                  {codeCopied ? <Check size={14} /> : <Copy size={14} />}
+                  {codeCopied ? 'Copied' : 'Copy code'}
+                </button>
+              </div>
+
+              <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-900 font-medium leading-relaxed">
+                Give this code to the mother. It is shown only once and expires in 24 hours.
+              </div>
+
+              <Button
+                type="button"
+                variant="primary"
+                onClick={() => {
+                  setIssuedCodeData(null);
+                  setCodeCopied(false);
+                }}
+                className="w-full text-xs h-9 font-bold"
+              >
+                Done
+              </Button>
+            </div>
+          </div>
+        )}
+
         {/* Modal Footer */}
         <div className="bg-clinic-50 border-t border-border px-5 py-3 flex justify-end">
           <Button
             type="button"
             variant="outline"
-            onClick={onClose}
+            onClick={() => {
+              setIssuedCodeData(null);
+              onClose();
+            }}
             className="text-xs h-8 px-4"
           >
             Close

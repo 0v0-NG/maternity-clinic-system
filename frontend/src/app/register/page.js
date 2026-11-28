@@ -17,6 +17,8 @@ export default function RegisterPage() {
   const [form, setForm] = useState({
     name: '',
     phone: '',
+    id_type: 'student',
+    id_number: '',
     password: '',
     confirmPassword: '',
     hospital_id: '',
@@ -61,6 +63,15 @@ export default function RegisterPage() {
   const handleRegister = async (e) => {
     e.preventDefault();
 
+    const cleanIdNumber = form.id_number.trim();
+    if (!['student', 'staff'].includes(form.id_type)) {
+      return toast.error('Please select whether you are a Student or Staff.');
+    }
+    if (!/^[A-Za-z0-9/-]{3,30}$/.test(cleanIdNumber)) {
+      return toast.error(
+        'ID number must be 3 to 30 characters using letters, digits, / and - only.'
+      );
+    }
     if (!form.consent) {
       return toast.error(
         'Please tick the consent box to allow us to process your and your baby\'s data (NDPA 2023).'
@@ -78,6 +89,8 @@ export default function RegisterPage() {
       const result = await register({
         name: form.name,
         phone: form.phone,
+        id_type: form.id_type,
+        id_number: cleanIdNumber,
         password: form.password,
         hospital_id: form.hospital_id || undefined,
         hmo_number: form.hmo_number || undefined,
@@ -231,6 +244,64 @@ export default function RegisterPage() {
                   onChange={(e) => setForm({ ...form, phone: e.target.value })}
                   required
                 />
+              </div>
+
+              <div>
+                <span className="block text-base font-medium text-body mb-1.5">
+                  I am a:
+                </span>
+                <div className="grid grid-cols-2 gap-3">
+                  {[
+                    { value: 'student', label: 'Student' },
+                    { value: 'staff', label: 'Staff' },
+                  ].map((option) => {
+                    const selected = form.id_type === option.value;
+                    return (
+                      <label
+                        key={option.value}
+                        className={`flex items-center gap-2.5 px-4 py-3 rounded-xl border cursor-pointer text-base font-medium transition-colors ${
+                          selected
+                            ? 'border-primary-500 bg-primary-50 text-clinic-dark font-semibold'
+                            : 'border-border bg-white text-body hover:bg-clinic-50'
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name="id_type"
+                          value={option.value}
+                          checked={selected}
+                          onChange={(e) => setForm({ ...form, id_type: e.target.value })}
+                          className="h-4 w-4 text-primary-500 focus:ring-primary-500"
+                        />
+                        <span>{option.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-base font-medium text-body mb-1.5" htmlFor="id_number">
+                  {form.id_type === 'staff' ? 'Staff number' : 'Student registration number'}
+                </label>
+                <input
+                  id="id_number"
+                  type="text"
+                  className="input-field text-base"
+                  placeholder={
+                    form.id_type === 'staff'
+                      ? 'Enter your staff number'
+                      : 'Enter your student registration number'
+                  }
+                  value={form.id_number}
+                  onChange={(e) => setForm({ ...form, id_number: e.target.value })}
+                  minLength={3}
+                  maxLength={30}
+                  required
+                />
+                <p className="text-xs text-body-muted mt-1">
+                  3 to 30 characters (letters, digits, / and - only).
+                </p>
               </div>
 
               <div>

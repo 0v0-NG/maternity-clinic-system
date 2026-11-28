@@ -16,9 +16,10 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../hooks/useAuth';
-import { appointmentAPI } from '../../lib/api';
+import { appointmentAPI, motherAPI } from '../../lib/api';
 import { formatDate, formatTimeRange, formatWhoFor } from '../../lib/dateTime';
 import EmergencyNotice from '../../components/clinic/EmergencyNotice';
+import VerificationBanner, { getVerificationNotice } from '../../components/clinic/VerificationBanner';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import StatusBadge from '../../components/ui/StatusBadge';
@@ -30,6 +31,8 @@ export default function DashboardPage() {
   const router = useRouter();
   const { user, logout } = useAuth();
   const [nextAppointment, setNextAppointment] = useState(null);
+  const [verificationStatus, setVerificationStatus] = useState('verified');
+  const [verificationNote, setVerificationNote] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -69,7 +72,32 @@ export default function DashboardPage() {
   const loadDashboardData = async () => {
     setLoading(true);
     try {
-      const apptRes = await appointmentAPI.list({ view: 'upcoming' });
+      const [apptRes, profileRes] = await Promise.all([
+        appointmentAPI.list({ view: 'upcoming' }),
+        motherAPI.getProfile().catch(() => null),
+      ]);
+
+      const profileData = profileRes?.data?.data;
+      if (profileData) {
+        const status = profileData.verification_status || 'pending';
+        setVerificationStatus(status);
+        setVerificationNote(profileData.verification_note || null);
+        try {
+          const stored = localStorage.getItem('user');
+          if (stored) {
+            const parsed = JSON.parse(stored);
+            parsed.verification_status = status;
+            parsed.verification_note = profileData.verification_note || null;
+            parsed.id_type = profileData.id_type || null;
+            parsed.id_number = profileData.id_number || null;
+            localStorage.setItem('user', JSON.stringify(parsed));
+          }
+        } catch { }
+      } else if (user?.verification_status) {
+        setVerificationStatus(user.verification_status);
+        setVerificationNote(user.verification_note || null);
+      }
+
       const appointments = apptRes?.data?.data || [];
       // Pick earliest upcoming appointment
       if (appointments.length > 0) {
@@ -90,6 +118,8 @@ export default function DashboardPage() {
   };
 
   const displayName = user?.name ? user.name.split(' ')[0] : 'Mother';
+  const isVerifiedAccount = verificationStatus === 'verified';
+  const verificationNotice = getVerificationNotice(verificationStatus, verificationNote);
 
   return (
     <div className="min-h-screen bg-clinic-50 pb-24">
@@ -120,6 +150,10 @@ export default function DashboardPage() {
 
       {/* Main Content */}
       <main className="max-w-md mx-auto px-4 py-5 space-y-6">
+        {!loading && !isVerifiedAccount && (
+          <VerificationBanner status={verificationStatus} note={verificationNote} />
+        )}
+
         {/* Next Appointment Card */}
         <section aria-labelledby="next-appointment-heading">
           <div className="flex items-center justify-between mb-2">
@@ -188,12 +222,29 @@ export default function DashboardPage() {
               </Card>
 
               {/* Centered Book appointment button below the card */}
-              <div className="flex justify-center pt-1">
-                <Link href="/book" className="w-full sm:w-auto sm:max-w-xs block">
-                  <Button variant="primary" className="w-full sm:w-auto sm:max-w-xs sm:px-8 text-sm gap-1.5">
-                    <Plus size={16} /> Book Appointment
-                  </Button>
-                </Link>
+              <div className="flex flex-col items-center pt-1 gap-1.5">
+                {isVerifiedAccount ? (
+                  <Link href="/book" className="w-full sm:w-auto sm:max-w-xs block">
+                    <Button variant="primary" className="w-full sm:w-auto sm:max-w-xs sm:px-8 text-sm gap-1.5">
+                      <Plus size={16} /> Book Appointment
+                    </Button>
+                  </Link>
+                ) : (
+                  <>
+                    <Button
+                      type="button"
+                      variant="primary"
+                      disabled={true}
+                      title={verificationNotice || ''}
+                      className="w-full sm:w-auto sm:max-w-xs sm:px-8 text-sm gap-1.5"
+                    >
+                      <Plus size={16} /> Book Appointment
+                    </Button>
+                    <p className="text-[11px] text-center text-body-muted max-w-xs">
+                      {verificationNotice}
+                    </p>
+                  </>
+                )}
               </div>
             </div>
           ) : (
@@ -201,13 +252,29 @@ export default function DashboardPage() {
               <EmptyState
                 icon={Calendar}
                 title="No Upcoming Appointment"
-                description="You have no visits scheduled right now. Book your next visit with the clinic easily."
+                description={
+                  isVerifiedAccount
+                    ? 'You have no visits scheduled right now. Book your next visit with the clinic easily.'
+                    : verificationNotice || 'Account verification is required before booking.'
+                }
                 action={
-                  <Link href="/book" className="w-full sm:w-auto sm:max-w-xs block">
-                    <Button variant="primary" className="w-full sm:w-auto sm:max-w-xs sm:px-8 text-sm gap-1.5">
+                  isVerifiedAccount ? (
+                    <Link href="/book" className="w-full sm:w-auto sm:max-w-xs block">
+                      <Button variant="primary" className="w-full sm:w-auto sm:max-w-xs sm:px-8 text-sm gap-1.5">
+                        <Plus size={16} /> Book Appointment
+                      </Button>
+                    </Link>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="primary"
+                      disabled={true}
+                      title={verificationNotice || ''}
+                      className="w-full sm:w-auto sm:max-w-xs sm:px-8 text-sm gap-1.5"
+                    >
                       <Plus size={16} /> Book Appointment
                     </Button>
-                  </Link>
+                  )
                 }
               />
             </Card>
@@ -223,16 +290,37 @@ export default function DashboardPage() {
             Quick Actions
           </h2>
           <div className="grid grid-cols-2 gap-3">
-            <Link href="/book" className="block">
-              <Card className="p-4 flex flex-col items-center justify-center text-center gap-2 hover:border-primary-400 hover:shadow-md transition-all h-28">
-                <div className="w-10 h-10 rounded-xl bg-primary-100 text-primary-700 flex items-center justify-center">
-                  <PlusCircle size={22} />
-                </div>
-                <span className="font-semibold text-xs text-body leading-tight">
-                  Book Appointment
-                </span>
-              </Card>
-            </Link>
+            {isVerifiedAccount ? (
+              <Link href="/book" className="block">
+                <Card className="p-4 flex flex-col items-center justify-center text-center gap-2 hover:border-primary-400 hover:shadow-md transition-all h-28">
+                  <div className="w-10 h-10 rounded-xl bg-primary-100 text-primary-700 flex items-center justify-center">
+                    <PlusCircle size={22} />
+                  </div>
+                  <span className="font-semibold text-xs text-body leading-tight">
+                    Book Appointment
+                  </span>
+                </Card>
+              </Link>
+            ) : (
+              <button
+                type="button"
+                disabled={true}
+                title={verificationNotice || ''}
+                className="block w-full text-left opacity-60 cursor-not-allowed"
+              >
+                <Card className="p-4 flex flex-col items-center justify-center text-center gap-1.5 h-28 bg-gray-50">
+                  <div className="w-10 h-10 rounded-xl bg-gray-200 text-gray-500 flex items-center justify-center">
+                    <PlusCircle size={22} />
+                  </div>
+                  <span className="font-semibold text-xs text-body-muted leading-tight">
+                    Book Appointment
+                  </span>
+                  <span className="text-[10px] text-body-muted leading-tight">
+                    Verification required
+                  </span>
+                </Card>
+              </button>
+            )}
 
             <Link href="/appointments" className="block">
               <Card className="p-4 flex flex-col items-center justify-center text-center gap-2 hover:border-primary-400 hover:shadow-md transition-all h-28">

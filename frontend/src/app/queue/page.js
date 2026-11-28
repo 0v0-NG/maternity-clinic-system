@@ -16,7 +16,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { appointmentAPI, queueAPI } from '../../lib/api';
+import { appointmentAPI, queueAPI, motherAPI } from '../../lib/api';
 import { getErrorMessage } from '../../lib/errorMessages';
 import {
   formatDate,
@@ -26,6 +26,7 @@ import {
   formatWhoFor,
 } from '../../lib/dateTime';
 import EmergencyNotice from '../../components/clinic/EmergencyNotice';
+import { getVerificationNotice } from '../../components/clinic/VerificationBanner';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import StatusBadge from '../../components/ui/StatusBadge';
@@ -38,6 +39,8 @@ export default function QueueTrackerPage() {
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [verificationStatus, setVerificationStatus] = useState('verified');
+  const [verificationNote, setVerificationNote] = useState(null);
   const [todayAppointments, setTodayAppointments] = useState([]);
   const [selectedAppt, setSelectedAppt] = useState(null);
   const [queuePosition, setQueuePosition] = useState(null);
@@ -81,7 +84,15 @@ export default function QueueTrackerPage() {
     setLoading(true);
     try {
       const todayStr = getLagosToday();
-      const res = await appointmentAPI.list({ view: 'upcoming' });
+      const [res, profileRes] = await Promise.all([
+        appointmentAPI.list({ view: 'upcoming' }),
+        motherAPI.getProfile().catch(() => null),
+      ]);
+      const profileData = profileRes?.data?.data;
+      if (profileData) {
+        setVerificationStatus(profileData.verification_status || 'pending');
+        setVerificationNote(profileData.verification_note || null);
+      }
       const allAppts = res?.data?.data || [];
 
       // Filter for appointments whose slot_date is today in Africa/Lagos and not cancelled
@@ -239,13 +250,29 @@ export default function QueueTrackerPage() {
             <EmptyState
               icon={Clock}
               title="No Appointments Today"
-              description="You have no clinic appointments scheduled for today in the hospital calendar. Book your next visit easily."
+              description={
+                verificationStatus === 'verified'
+                  ? 'You have no clinic appointments scheduled for today in the hospital calendar. Book your next visit easily.'
+                  : getVerificationNotice(verificationStatus, verificationNote)
+              }
               action={
-                <Link href="/book" className="w-full sm:w-auto sm:max-w-xs block">
-                  <Button variant="primary" className="w-full sm:w-auto sm:max-w-xs sm:px-8 text-sm gap-1.5">
+                verificationStatus === 'verified' ? (
+                  <Link href="/book" className="w-full sm:w-auto sm:max-w-xs block">
+                    <Button variant="primary" className="w-full sm:w-auto sm:max-w-xs sm:px-8 text-sm gap-1.5">
+                      <Plus size={16} /> Book Appointment
+                    </Button>
+                  </Link>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    disabled={true}
+                    title={getVerificationNotice(verificationStatus, verificationNote) || ''}
+                    className="w-full sm:w-auto sm:max-w-xs sm:px-8 text-sm gap-1.5"
+                  >
                     <Plus size={16} /> Book Appointment
                   </Button>
-                </Link>
+                )
               }
             />
           </Card>
@@ -265,11 +292,10 @@ export default function QueueTrackerPage() {
                         key={appt.id}
                         type="button"
                         onClick={() => handleSelectAppt(appt)}
-                        className={`px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap border transition-all ${
-                          isSelected
-                            ? 'bg-primary-500 text-white border-primary-500 shadow-sm'
-                            : 'bg-white text-body border-border hover:border-primary-300'
-                        }`}
+                        className={`px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap border transition-all ${isSelected
+                          ? 'bg-primary-500 text-white border-primary-500 shadow-sm'
+                          : 'bg-white text-body border-border hover:border-primary-300'
+                          }`}
                       >
                         {appt.clinic_name} ({formatTime12(appt.start_time)})
                       </button>

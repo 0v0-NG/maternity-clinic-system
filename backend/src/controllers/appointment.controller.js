@@ -57,6 +57,37 @@ const validateBookingTypeAndBabies = async (trx, clinic, booking_type, baby_ids,
 };
 
 /**
+ * Ensure a mother's account has completed in-person ID verification before booking/rescheduling.
+ */
+const assertMotherVerified = (mother, callerRole) => {
+  if (!mother) {
+    throw new AppError('Mother not found.', 404, 'NOT_FOUND');
+  }
+  if (mother.verification_status !== 'verified') {
+    if (callerRole === 'mother') {
+      if (mother.verification_status === 'rejected') {
+        const reasonPart = mother.verification_note ? `: ${mother.verification_note}` : '';
+        throw new AppError(
+          `Your account verification was rejected${reasonPart}. Please visit the clinic registration desk.`,
+          403,
+          'ACCOUNT_NOT_VERIFIED'
+        );
+      }
+      throw new AppError(
+        'Your account is waiting for verification. Please bring your student or staff ID card to the clinic registration desk.',
+        403,
+        'ACCOUNT_NOT_VERIFIED'
+      );
+    }
+    throw new AppError(
+      'This mother account is not verified yet. Please verify her student or staff ID at the front desk first.',
+      403,
+      'ACCOUNT_NOT_VERIFIED'
+    );
+  }
+};
+
+/**
  * Book a new appointment.
  * POST /api/appointments
  */
@@ -73,7 +104,7 @@ const bookAppointment = async (req, res, next) => {
         .forUpdate()
         .first();
 
-      if (!motherLock) throw new AppError('Mother not found.', 404, 'NOT_FOUND');
+      assertMotherVerified(motherLock, req.user.role);
 
       // 2. Lock the slot row
       const slot = await trx('schedule_slots')
@@ -253,7 +284,15 @@ const getMyAppointments = async (req, res, next) => {
     ];
 
     if (isStaff) {
-      selectFields.push('mothers.name as mother_name', 'mothers.phone as mother_phone');
+      selectFields.push(
+        'mothers.name as mother_name',
+        'mothers.phone as mother_phone',
+        'mothers.hospital_id as mother_hospital_id',
+        'mothers.hmo_number as mother_hmo_number',
+        'mothers.id_number as mother_id_number',
+        'mothers.id_type as mother_id_type',
+        'mothers.verification_status as mother_verification_status'
+      );
     }
 
     query = query.select(selectFields);
@@ -337,7 +376,15 @@ const getAppointment = async (req, res, next) => {
     ];
 
     if (isStaff) {
-      selectFields.push('mothers.name as mother_name', 'mothers.phone as mother_phone');
+      selectFields.push(
+        'mothers.name as mother_name',
+        'mothers.phone as mother_phone',
+        'mothers.hospital_id as mother_hospital_id',
+        'mothers.hmo_number as mother_hmo_number',
+        'mothers.id_number as mother_id_number',
+        'mothers.id_type as mother_id_type',
+        'mothers.verification_status as mother_verification_status'
+      );
     }
 
     const appointment = await query.select(selectFields).first();
@@ -375,6 +422,10 @@ const rescheduleAppointment = async (req, res, next) => {
     if (req.user.role === 'mother' && appointment.mother_id !== req.user.id) {
       throw new AppError('Access denied.', 403, 'FORBIDDEN');
     }
+
+    const motherRecord = await db('mothers').where('id', appointment.mother_id).first();
+    assertMotherVerified(motherRecord, req.user.role);
+
     if (appointment.status !== 'booked') throw new AppError('Only booked appointments can be rescheduled.', 400, 'BAD_REQUEST');
 
     // Check cutoff
@@ -387,7 +438,7 @@ const rescheduleAppointment = async (req, res, next) => {
     await db.transaction(async (trx) => {
       // 1. Lock the mother's row first to serialize concurrent requests
       const motherLock = await trx('mothers').where('id', appointment.mother_id).forUpdate().first();
-      if (!motherLock) throw new AppError('Mother not found.', 404, 'NOT_FOUND');
+      assertMotherVerified(motherLock, req.user.role);
 
       // 2. Lock the new slot row
       const newSlot = await trx('schedule_slots').where('id', new_slot_id).forUpdate().first();

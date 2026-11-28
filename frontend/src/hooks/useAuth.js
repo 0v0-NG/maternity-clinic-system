@@ -53,20 +53,19 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
-  const login = async (phone, password) => {
-    const res = await authAPI.login({ phone, password });
-    const resData = res?.data?.data || {};
-    const token = resData.token;
-    const refreshToken = resData.refreshToken;
-    let userObj = resData.user;
+  const persistAuthSession = (resData, fallbackUser = {}) => {
+    const token = resData?.token;
+    const refreshToken = resData?.refreshToken;
+    let userObj = resData?.user;
 
     if (!userObj && token) {
       const decoded = decodeJwt(token);
       if (decoded) {
         userObj = {
-          id: decoded.id,
-          name: decoded.name || '',
-          role: decoded.role || 'mother',
+          id: decoded.id || fallbackUser.id,
+          name: decoded.name || fallbackUser.name || '',
+          role: decoded.role || fallbackUser.role || 'mother',
+          ...fallbackUser,
         };
       }
     }
@@ -85,11 +84,21 @@ export function AuthProvider({ children }) {
       localStorage.setItem('user', JSON.stringify(userObj));
       setUser(userObj);
       return userObj;
-    } else {
-      localStorage.removeItem('user');
-      setUser(null);
-      return null;
     }
+
+    localStorage.removeItem('user');
+    setUser(null);
+    return null;
+  };
+
+  const login = async (phone, password) => {
+    const res = await authAPI.login({ phone, password });
+    return persistAuthSession(res?.data?.data || {});
+  };
+
+  const activate = async (phone, code, new_password) => {
+    const res = await authAPI.activate({ phone, code, new_password });
+    return persistAuthSession(res?.data?.data || {});
   };
 
   const logout = () => {
@@ -105,41 +114,10 @@ export function AuthProvider({ children }) {
 
   const verifyOTP = async (motherId, pinId, otp) => {
     const res = await authAPI.verifyOTP({ motherId, pinId, otp });
-    const resData = res?.data?.data || {};
-    const token = resData.token;
-    const refreshToken = resData.refreshToken;
-    let userObj = resData.user;
-
-    if (!userObj && token) {
-      const decoded = decodeJwt(token);
-      if (decoded) {
-        userObj = {
-          id: decoded.id || motherId,
-          name: decoded.name || '',
-          role: decoded.role || 'mother',
-          is_verified: true,
-        };
-      }
-    }
-
-    if (token) {
-      sessionStorage.setItem('token', token);
-    }
-    if (refreshToken) {
-      localStorage.setItem('refreshToken', refreshToken);
-    } else {
-      localStorage.removeItem('refreshToken');
-    }
-
-    if (userObj) {
-      localStorage.setItem('user', JSON.stringify(userObj));
-      setUser(userObj);
-      return userObj;
-    } else {
-      localStorage.removeItem('user');
-      setUser(null);
-      return null;
-    }
+    return persistAuthSession(res?.data?.data || {}, {
+      id: motherId,
+      is_verified: true,
+    });
   };
 
   const resendOTP = async (phone) => {
@@ -148,7 +126,7 @@ export function AuthProvider({ children }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, register, verifyOTP, resendOTP }}>
+    <AuthContext.Provider value={{ user, loading, login, activate, logout, register, verifyOTP, resendOTP }}>
       {children}
     </AuthContext.Provider>
   );
