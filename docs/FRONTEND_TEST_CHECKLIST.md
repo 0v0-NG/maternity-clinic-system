@@ -30,8 +30,8 @@ This document defines click-by-click manual testing procedures for verifying the
    - Phone number for SMS (can be a husband's or relative's number): Unique 11-digit number (e.g. `080` + 8 random digits)
    - Hospital ID: `HOSP-TEST-001` (optional)
    - NHIS number: `NHIS-TEST-001` (optional)
-   - Password: `Password123!`
-   - Confirm Password: `Password123!`
+   - Password: `<choose a test password, min 6 characters>`
+   - Confirm Password: `<re-enter the same test password>`
    - Check statutory NDPA consent box.
 3. Click **Create Account**.
 4. Enter OTP `123456` in the 6-digit OTP fields.
@@ -50,7 +50,7 @@ This document defines click-by-click manual testing procedures for verifying the
 1. **Access Control**:
    - Open an incognito browser window and go to `http://localhost:3000/dashboard`.
    - **Expected**: Immediately redirected to `http://localhost:3000/login`.
-   - Log in with staff credentials (`08011112222` / `password123`).
+   - Log in with a staff account phone and password (seeded credentials are kept privately by the project owner).
    - **Expected**: Redirected away from `/dashboard` to `/staff` (or `/admin`).
 2. **Greeting & Header**:
    - Log in as mother. Lands on `/dashboard`.
@@ -206,7 +206,7 @@ To test cancellation and rescheduling rules, create an appointment far enough ah
 ### 4.0 Access Control & Route Guard
 1. In an unauthenticated browser / incognito tab, navigate directly to `http://localhost:3000/book`.
    - **Expected**: Immediately redirected to `/login`.
-2. Log in with a staff account (e.g. `08011112222` / `password123`).
+2. Log in with a staff account phone and password (seeded credentials are kept privately by the project owner).
    - **Expected**: Redirected away to `/staff` (or `/admin`).
 3. Log in as a registered mother.
    - **Expected**: Successfully access `/book`. The wizard displays header *"Book Appointment"*, *"Step 1 of 3"*, and visual progress bar at 33%. Top displays EmergencyNotice; bottom displays MotherBottomNav with "Book" active.
@@ -538,12 +538,12 @@ To test cancellation and rescheduling rules, create an appointment far enough ah
    - Open `/staff` in an incognito window with no stored auth token.
    - **Expected**: Redirected immediately to `/login`.
 3. **Role-Based Views**:
-   - Log in as Front Desk (`+2340000000004` / `password123`):
+   - Log in with the Front Desk phone (`+2340000000004`) and password (seeded credentials are kept privately by the project owner):
      - Displays **Front Desk View** (check-in list and live queue panel).
      - No `/book` link is visible.
-   - Log in as Midwife (`+2340000000003` / `password123`) or Doctor (`+2340000000002` / `password123`):
+   - Log in with the Midwife (`+2340000000003`) or Doctor (`+2340000000002`) phone and password:
      - Displays **Clinical Consultation View** (grouped patient lounge and room queues).
-   - Log in as Administrator (`+2340000000001` / `password123`):
+   - Log in with the Administrator phone (`+2340000000001`) and password:
      - Displays both views as selectable tabs: *"Front Desk View"* and *"Clinical Consultation View"*.
 
 ---
@@ -551,7 +551,7 @@ To test cancellation and rescheduling rules, create an appointment far enough ah
 ### 6.2 Scenario 1: Front Desk Check-In and Live Queue Verification
 
 #### A. Booking an Appointment for Today (as Mother)
-1. In Tab A, log in as test mother (`+2348012345678` / `123456`).
+1. In Tab A, log in with the test mother phone (`+2348012345678`) and password (seeded credentials are kept privately by the project owner).
 2. Navigate to `/book`.
 3. Select **Antenatal Clinic** -> Click **Next**.
 4. In SlotPicker, select **Today's** date chip (first chip).
@@ -566,7 +566,7 @@ To test cancellation and rescheduling rules, create an appointment far enough ah
    - Status badge shows green: **Booked**.
 
 #### C. Front Desk Check-in (`/staff`)
-1. In Tab B, log in as Front Desk staff (`+2340000000004` / `password123`).
+1. In Tab B, log in with the Front Desk phone (`+2340000000004`) and password (seeded credentials are kept privately by the project owner).
 2. Navigate to `/staff`.
 3. **Verify Header & Top Controls**:
    - Header shows staff name: *"Mr. Chukwu"* and role badge *"Front Desk Officer"*.
@@ -610,7 +610,7 @@ To test cancellation and rescheduling rules, create an appointment far enough ah
 ### 6.3 Scenario 2: Clinical Consultation Queue (`midwife` / `doctor`)
 
 #### A. Consultation Queue Layout
-1. Log in as Nurse Fatima (`+2340000000003` / `password123`).
+1. Log in as Nurse Fatima (`+2340000000003`) using her phone and password (seeded credentials are kept privately by the project owner).
 2. Verify Clinical Consultation View opens automatically.
 3. **Verify 4 Queue Sections**:
    - **Currently In Consultation**: Empty notice or active patient in room.
@@ -651,7 +651,7 @@ To test cancellation and rescheduling rules, create an appointment far enough ah
 ## 7. STEP 6B: FRONT DESK WALK-IN BOOKINGS & PATIENT MANAGEMENT
 
 ### 7.1 Looking Up an Existing Mother
-1. Log in as Front Desk Officer (`+2340000000001` / `password123`) and open `/staff`.
+1. Log in with your Front Desk or Admin phone (`+2340000000004` or `+2340000000001`) and password (seeded credentials are kept privately by the project owner) and open `/staff`.
 2. In the Front Desk Reception header, click **Look up a mother**:
    - The "Look Up Patient Record" modal opens with an autofocus search field.
 3. In the search box, enter at least 3 characters (e.g. `Ami`, `080`, folder number, or NHIS number):
@@ -788,9 +788,9 @@ To test cancellation and rescheduling rules, create an appointment far enough ah
 #### Case A: Desk-Registered Account Attempting Login (Account Exists Without Password)
 1. Open `/login` in a browser.
 2. Enter the desk-registered phone number: `08098765432`.
-3. Enter password: `Test12345`.
+3. Enter any password (min 6 characters).
 4. Click **Log in**:
-   - `POST /api/auth/login` sends `{ phone: "08098765432", password: "Test12345" }`.
+   - `POST /api/auth/login` sends `{ phone: "08098765432", password: "<entered-password>" }`.
    - Backend responds with status `401 Unauthorized` (`INVALID_CREDENTIALS`).
    - The 401 response interceptor ignores auth endpoints and passes the error directly to the caller without triggering refresh or full-page navigation.
    - Toast displays mapped error: *"Invalid phone number or password. Please try again."*.
@@ -801,9 +801,9 @@ To test cancellation and rescheduling rules, create an appointment far enough ah
 
 #### Case B: Non-Existent Account / Wrong Credentials Attempting Login
 1. On `/login`, enter an unregistered phone number: `08031112233`.
-2. Enter password: `wrong123`.
+2. Enter an incorrect password.
 3. Click **Log in**:
-   - `POST /api/auth/login` sends `{ phone: "08031112233", password: "wrong123" }`.
+   - `POST /api/auth/login` sends `{ phone: "08031112233", password: "<entered-password>" }`.
    - Backend responds with status `401 Unauthorized` (`INVALID_CREDENTIALS`), returning an identical response body to Case A to prevent account enumeration.
    - Toast displays mapped error: *"Invalid phone number or password. Please try again."*.
    - The phone input field **retains** `08031112233`.
@@ -839,14 +839,14 @@ To test cancellation and rescheduling rules, create an appointment far enough ah
    - Open an incognito browser window and navigate directly to `http://localhost:3000/admin`.
    - **Expected**: Immediately redirected to `/login`.
 2. **Unauthorized Role Access**:
-   - Log in as a mother account (`08012345678` / `password123`) and navigate to `/admin`.
+   - Log in with a mother account phone (`08012345678`) and password (seeded credentials are kept privately by the project owner) and navigate to `/admin`.
    - **Expected**: Redirected to `/dashboard`.
-   - Log in as front desk staff (`+2340000000004` / `password123`) and navigate to `/admin`.
+   - Log in with the front desk staff phone (`+2340000000004`) and password and navigate to `/admin`.
    - **Expected**: Redirected to `/staff`.
 3. **Administrator Access**:
-   - Log in with seeded admin credentials:
+   - Log in on `/login` with the seeded admin phone and password (seeded credentials are kept privately by the project owner):
      - Phone: `+2340000000001`
-     - Password: `password123`
+     - Password: `<seeded admin password>`
    - **Expected**: Lands on `/admin`.
    - Top bar displays:
      - Portal title: **Admin Portal**
@@ -1046,14 +1046,14 @@ To test cancellation and rescheduling rules, create an appointment far enough ah
      - Leave name empty or password < 6 characters: form prevents submission.
      - Enter mismatched passwords: error message displays (*"Passwords do not match"*).
    - **Duplicate Phone Check (409 CONFLICT)**:
-     - Enter seeded admin phone `+2340000000001` with a dummy name and password `TestPass123!`.
+     - Enter seeded admin phone `+2340000000001` with a dummy name and any valid test password (min 6 chars).
      - Submit: API responds with 409 Conflict.
      - Modal displays friendly error: *"A staff account with this phone number already exists."*
    - **Successful Creation**:
      - Enter Full Name: `Test Midwife Grace`.
      - Role: Select `Midwife`.
      - Phone: `08099882233` (throwaway Nigerian phone number).
-     - Password: `Password123!`, Confirm Password: `Password123!`.
+     - Password & Confirm Password: `<choose a throwaway test password, min 6 chars>`.
      - Click **Add staff**:
        - Button shows *"Adding..."* spinner.
        - Success toast displays: *"Staff account created."*

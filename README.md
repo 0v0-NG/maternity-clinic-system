@@ -185,7 +185,7 @@ VISIT_RECORDS_ENABLED=false
 
 ## Default Seed Credentials
 
-All seeded accounts use password: `password123`
+Seeded credentials are kept privately by the project owner. Log in manually on `/login` with the account's phone number and password.
 
 | Role | Name | Phone Number |
 | :--- | :--- | :--- |
@@ -195,4 +195,4 @@ All seeded accounts use password: `password123`
 | **Front Desk** | Mr. Chukwu | `+2340000000004` |
 | **Test Mother** | Mrs. Amina Bello (Verified Student ID `CST/20/SWE/0001`) | `+2348012345678` |
 
-*(Note: Self-registered accounts start with `verification_status: pending` until checked in person at the front desk. Desk-registered mothers are created verified and can activate their online login at `/activate` using a one-time 8-character code issued by the front desk. The login page includes 1-click test buttons when `NEXT_PUBLIC_DEMO_MODE=true`.)*
+*(Note: Self-registered accounts start with `verification_status: pending` until checked in person at the front desk. Desk-registered mothers are created verified and can activate their online login at `/activate` using a one-time 8-character code issued by the front desk.)*

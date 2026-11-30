@@ -1462,15 +1462,15 @@ The tables below map every user screen action to its corresponding backend endpo
 
 ## 7. Seeded Test Accounts & Demo Credentials
 
-All test accounts are pre-seeded with the password `password123` (or `Password123!` for newly registered test accounts):
+Seeded credentials are kept privately by the project owner. Clients authenticate via `POST /api/auth/login` with a registered phone number and password.
 
-| Role | Name | Phone Number | Default Password |
-|---|---|---|---|
-| `admin` | Admin User | `+2340000000001` | `password123` |
-| `doctor` | Dr. Adebayo | `+2340000000002` | `password123` |
-| `midwife` | Nurse Fatima | `+2340000000003` | `password123` |
-| `front_desk` | Mr. Chukwu | `+2340000000004` | `password123` |
-| `mother` | Mrs. Amina Bello | `+2348012345678` | `password123` |
+| Role | Name | Phone Number |
+|---|---|---|
+| `admin` | Admin User | `+2340000000001` |
+| `doctor` | Dr. Adebayo | `+2340000000002` |
+| `midwife` | Nurse Fatima | `+2340000000003` |
+| `front_desk` | Mr. Chukwu | `+2340000000004` |
+| `mother` | Mrs. Amina Bello | `+2348012345678` |
 
 ### Demo Mode OTP Behavior
 When `SMS_API_KEY` is not set or set to `demo`:
