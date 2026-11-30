@@ -9,6 +9,7 @@ import { appointmentAPI, motherAPI } from '../../lib/api';
 import { formatDate, formatTimeRange, formatWhoFor } from '../../lib/dateTime';
 import EmergencyNotice from '../../components/clinic/EmergencyNotice';
 import VerificationBanner, { getVerificationNotice } from '../../components/clinic/VerificationBanner';
+import AppointmentRemindersBlock from '../../components/clinic/AppointmentRemindersBlock';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import StatusBadge from '../../components/ui/StatusBadge';
@@ -24,6 +25,7 @@ export default function AppointmentsPage() {
   const [appointments, setAppointments] = useState([]);
   const [verificationStatus, setVerificationStatus] = useState('verified');
   const [verificationNote, setVerificationNote] = useState(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [loading, setLoading] = useState(true);
 
   // Modal states
@@ -92,6 +94,23 @@ export default function AppointmentsPage() {
       loadAppointments(activeTab);
     }
   }, [activeTab, checkAuthAndRole, loadAppointments]);
+
+  useEffect(() => {
+    const refreshTick = () => setNowMs(Date.now());
+    const intervalId = setInterval(refreshTick, 60 * 1000);
+    const handleVisibility = () => {
+      if (document.visibilityState !== 'hidden') {
+        setNowMs(Date.now());
+      }
+    };
+    window.addEventListener('focus', refreshTick);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      clearInterval(intervalId);
+      window.removeEventListener('focus', refreshTick);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
 
   const handleOpenCancel = (appt) => {
     setSelectedAppointment(appt);
@@ -286,6 +305,11 @@ export default function AppointmentsPage() {
                       </div>
                     )}
                   </div>
+
+                  {/* Reminders block (upcoming appointments only) */}
+                  {activeTab === 'upcoming' && (
+                    <AppointmentRemindersBlock appointment={appt} nowMs={nowMs} />
+                  )}
 
                   {/* Actions */}
                   <div className="flex items-center gap-2 pt-1">

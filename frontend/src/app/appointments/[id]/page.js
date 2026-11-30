@@ -22,9 +22,11 @@ import {
   formatTimeRange,
   formatDateTime,
   formatWhoFor,
+  isUpcomingAppointment,
 } from '../../../lib/dateTime';
 import EmergencyNotice from '../../../components/clinic/EmergencyNotice';
 import VerificationBanner, { getVerificationNotice } from '../../../components/clinic/VerificationBanner';
+import AppointmentRemindersBlock from '../../../components/clinic/AppointmentRemindersBlock';
 import Card from '../../../components/ui/Card';
 import Button from '../../../components/ui/Button';
 import StatusBadge from '../../../components/ui/StatusBadge';
@@ -41,6 +43,7 @@ export default function AppointmentDetailPage() {
   const [appointment, setAppointment] = useState(null);
   const [verificationStatus, setVerificationStatus] = useState('verified');
   const [verificationNote, setVerificationNote] = useState(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -114,7 +117,25 @@ export default function AppointmentDetailPage() {
     }
   }, [checkAuth, loadAppointment]);
 
+  useEffect(() => {
+    const refreshTick = () => setNowMs(Date.now());
+    const intervalId = setInterval(refreshTick, 60 * 1000);
+    const handleVisibility = () => {
+      if (document.visibilityState !== 'hidden') {
+        setNowMs(Date.now());
+      }
+    };
+    window.addEventListener('focus', refreshTick);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      clearInterval(intervalId);
+      window.removeEventListener('focus', refreshTick);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
+
   const canModify = appointment?.status === 'booked';
+  const showRemindersBlock = isUpcomingAppointment(appointment, nowMs);
   const isVerifiedAccount = verificationStatus === 'verified';
   const verificationNotice = getVerificationNotice(verificationStatus, verificationNote);
 
@@ -260,6 +281,11 @@ export default function AppointmentDetailPage() {
                   </div>
                 )}
               </div>
+
+              {/* Reminders block (upcoming appointments only) */}
+              {showRemindersBlock && (
+                <AppointmentRemindersBlock appointment={appointment} nowMs={nowMs} />
+              )}
 
               {/* Linked Babies if present */}
               {appointment.babies && appointment.babies.length > 0 && (

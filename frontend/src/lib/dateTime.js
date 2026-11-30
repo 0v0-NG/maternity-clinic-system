@@ -138,3 +138,193 @@ export function formatWhoFor(bookingType, babies = []) {
       return 'Mother';
   }
 }
+
+/**
+ * Parse a YYYY-MM-DD slot date and HH:MM[:SS] start time in Africa/Lagos (UTC+1, no DST).
+ */
+export function parseLagosDateTime(slotDate, startTime) {
+  if (!slotDate || !startTime) return null;
+  const datePart = String(slotDate).trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(datePart)) return null;
+  const rawTime = String(startTime).trim();
+  const timePart = /^\d{1,2}:\d{2}$/.test(rawTime)
+    ? `${rawTime.padStart(5, '0')}:00`
+    : /^\d{1,2}:\d{2}:\d{2}$/.test(rawTime)
+      ? rawTime.padStart(8, '0')
+      : null;
+  if (!timePart) return null;
+  const dt = new Date(`${datePart}T${timePart}+01:00`);
+  return Number.isNaN(dt.getTime()) ? null : dt;
+}
+
+/**
+ * Parse an API/DB timestamp safely (treats timezone-less SQLite timestamps as UTC).
+ */
+export function parseTimestamp(value) {
+  if (!value) return null;
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+  const str = String(value).trim();
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(str)) {
+    const dt = new Date(str.replace(' ', 'T') + 'Z');
+    return Number.isNaN(dt.getTime()) ? null : dt;
+  }
+  const dt = new Date(str);
+  return Number.isNaN(dt.getTime()) ? null : dt;
+}
+
+/**
+ * Format a Date object or ISO timestamp as YYYY-MM-DD in Africa/Lagos.
+ */
+export function getLagosDateString(date = new Date()) {
+  const dt = date instanceof Date ? date : new Date(date);
+  if (Number.isNaN(dt.getTime())) return '';
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Lagos',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(dt);
+}
+
+/**
+ * Check whether an appointment is upcoming in Africa/Lagos (active status and not prior to today).
+ */
+export function isUpcomingAppointment(appointment, nowMs = Date.now()) {
+  if (!appointment) return false;
+  if (['completed', 'cancelled', 'no_show'].includes(appointment.status)) {
+    return false;
+  }
+  const todayLagos = getLagosDateString(new Date(nowMs));
+  const slotDateStr = String(appointment.slot_date || '').slice(0, 10);
+  if (!slotDateStr) return false;
+  return slotDateStr >= todayLagos;
+}
+
+/**
+ * Build the Home (/dashboard) reminder banner for the nearest upcoming booked appointment
+ * starting within 24 hours (Africa/Lagos time). Returns null when none applies.
+ */
+export function getDashboardReminderBanner(appointments = [], nowMs = Date.now()) {
+  if (!Array.isArray(appointments) || appointments.length === 0) return null;
+
+  const candidates = appointments
+    .filter((appt) => appt && appt.status === 'booked')
+    .map((appt) => ({
+      appt,
+      startDt: parseLagosDateTime(appt.slot_date, appt.start_time),
+    }))
+    .filter(({ startDt }) => startDt && startDt.getTime() > nowMs)
+    .sort((a, b) => a.startDt.getTime() - b.startDt.getTime());
+
+  if (candidates.length === 0) return null;
+
+  const { appt, startDt } = candidates[0];
+  const diffMs = startDt.getTime() - nowMs;
+  const twoHoursMs = 2 * 60 * 60 * 1000;
+  const twentyFourHoursMs = 24 * 60 * 60 * 1000;
+
+  if (diffMs > twentyFourHoursMs) return null;
+
+  const formattedTime = formatTime12(appt.start_time);
+
+  if (diffMs <= twoHoursMs) {
+    const totalMinutes = Math.max(1, Math.round(diffMs / 60000));
+    let timeLeftText;
+    if (totalMinutes < 60) {
+      timeLeftText = `${totalMinutes} ${totalMinutes === 1 ? 'minute' : 'minutes'}`;
+    } else {
+      const hours = Math.round(totalMinutes / 60);
+      timeLeftText = `${hours} ${hours === 1 ? 'hour' : 'hours'}`;
+    }
+
+    return {
+      appointment: appt,
+      urgency: 'urgent',
+      message: `Reminder: your appointment is in about ${timeLeftText} at ${formattedTime}. Please arrive on time.`,
+    };
+  }
+
+  const todayStr = getLagosDateString(new Date(nowMs));
+  const [y, m, d] = todayStr.split('-').map(Number);
+  const tomorrowStr = new Date(Date.UTC(y, m - 1, d + 1)).toISOString().split('T')[0];
+  const apptDateStr = String(appt.slot_date || '').slice(0, 10);
+  const dayLabel = apptDateStr === todayStr ? 'today' : apptDateStr === tomorrowStr ? 'tomorrow' : formatDate(appt.slot_date);
+  const clinicName = appt.clinic_name || 'the clinic';
+
+  return {
+    appointment: appt,
+    urgency: 'info',
+    message: `Reminder: your appointment is ${dayLabel} at ${formattedTime} at ${clinicName}.`,
+  };
+}
+
+/**
+ * Compute reminder lines for an upcoming appointment card or detail view.
+ * Hides lines whose due time has already passed with reminder_*_sent === false.
+ */
+export function getAppointmentReminders(appointment, nowMs = Date.now()) {
+  if (!appointment) return [];
+  const startDt = parseLagosDateTime(appointment.slot_date, appointment.start_time);
+  if (!startDt) return [];
+
+  const startMs = startDt.getTime();
+  const bookedDt = parseTimestamp(appointment.booked_at || appointment.created_at);
+  const bookedLessThan24hAhead = bookedDt
+    ? (startMs - bookedDt.getTime()) < 24 * 60 * 60 * 1000
+    : false;
+
+  const due24h = new Date(startMs - 24 * 60 * 60 * 1000);
+  const due2h = new Date(startMs - 2 * 60 * 60 * 1000);
+
+  const lines = [];
+
+  // 24-hour reminder line
+  const due24hText = formatDateTime(due24h);
+  if (bookedLessThan24hAhead) {
+    lines.push({
+      key: '24h',
+      label: '24 hours before',
+      dueText: due24hText,
+      statusType: 'na',
+      statusText: 'Not applicable (booked less than 24 hours ahead)',
+    });
+  } else if (Boolean(appointment.reminder_24h_sent)) {
+    lines.push({
+      key: '24h',
+      label: '24 hours before',
+      dueText: due24hText,
+      statusType: 'sent',
+      statusText: 'Sent',
+    });
+  } else if (due24h.getTime() > nowMs) {
+    lines.push({
+      key: '24h',
+      label: '24 hours before',
+      dueText: due24hText,
+      statusType: 'scheduled',
+      statusText: `Scheduled for ${due24hText}`,
+    });
+  }
+
+  // 2-hour reminder line
+  const due2hText = formatDateTime(due2h);
+  if (Boolean(appointment.reminder_2h_sent)) {
+    lines.push({
+      key: '2h',
+      label: '2 hours before',
+      dueText: due2hText,
+      statusType: 'sent',
+      statusText: 'Sent',
+    });
+  } else if (due2h.getTime() > nowMs) {
+    lines.push({
+      key: '2h',
+      label: '2 hours before',
+      dueText: due2hText,
+      statusType: 'scheduled',
+      statusText: `Scheduled for ${due2hText}`,
+    });
+  }
+
+  return lines;
+}

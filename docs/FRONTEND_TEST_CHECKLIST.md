@@ -1154,3 +1154,34 @@ To test cancellation and rescheduling rules, create an appointment far enough ah
 4. **Patient Visit History Table**:
    - Click **History** on a patient with no prior visits -> shows empty state (*"No visit records yet"*).
    - Click **History** on the patient with saved visits -> renders the Med. 88A visit table columns (*Date, Height of Fundus, Presentation and Position, Presenting Part, Foetal Heart, P.B., Urine, Weight, H, Remarks, Ret., Initials*) ordered newest first.
+
+---
+
+## Step 11: In-App Appointment Reminders (`/dashboard`, `/appointments`, `/appointments/[id]`)
+
+> **NOTE:** Seeded credentials are kept privately by the project owner. All times below are displayed in `Africa/Lagos` time (`DD/MM/YYYY` and 12-hour `h:mm AM/PM`).
+
+### 11.1 Appointment Within 24 Hours (More Than 2 Hours Ahead)
+1. Log in as a verified mother on `/login` using her phone and password and open `/book`.
+2. Book an Antenatal or Postnatal slot that starts **between 2 and 24 hours** from the current Lagos time (e.g., tomorrow morning within 24 hours).
+3. Navigate to `/dashboard`:
+   - Confirm an info banner appears linking to `/appointments/<id>` with exact wording:
+     *"Reminder: your appointment is today (or tomorrow) at <12-hour time> at <Clinic Name>."*
+   - Click the banner -> verify it opens `/appointments/<id>`.
+4. On `/appointments` (**Upcoming** tab) and `/appointments/[id]`:
+   - Confirm the **Reminders** block appears with the footer *"SMS reminders go to the phone number on your account."*
+   - Confirm the **24 hours before** line reads *"Not applicable (booked less than 24 hours ahead)"* (since `booked_at` is under 24 hours before start).
+   - Confirm the **2 hours before** line shows due time in `DD/MM/YYYY, h:mm AM/PM` with status *"Scheduled for <date and time>"* (or *"Sent"* if `reminder_2h_sent` is already `true`).
+
+### 11.2 Appointment Within 2 Hours
+1. Book (or pick) an upcoming `booked` appointment starting **within 2 hours** from current Lagos time (if > 24h booked earlier, **24 hours before** shows *"Sent"* when `reminder_24h_sent` is `true`, otherwise hidden once past and `false`).
+2. Navigate to `/dashboard`:
+   - Confirm a prominent amber banner appears linking to `/appointments/<id>`:
+     *"Reminder: your appointment is in about X minutes (or hours) at <12-hour time>. Please arrive on time."*
+   - Wait 60 seconds or switch browser tabs and focus back -> confirm the banner refreshes automatically.
+3. On `/appointments` and `/appointments/[id]`, confirm the **Reminders** block hides any line whose due time has passed with `reminder_*_sent: false` and marks sent lines as *"Sent"*.
+
+### 11.3 Disappearance After Check-In, Past Start Time, or > 24 Hours Away
+1. With only an appointment **more than 24 hours away**, confirm `/dashboard` shows **no** reminder banner, while `/appointments` & `/appointments/[id]` show both **24 hours before** and **2 hours before** lines as *"Scheduled for <DD/MM/YYYY, h:mm AM/PM>"*.
+2. Have Front Desk check in a within-24h appointment on `/staff`, then return focus to the mother's `/dashboard` tab -> confirm the reminder banner disappears immediately on tab focus (or within 60 seconds).
+3. Wait until the appointment's `start_time` passes without check-in -> confirm the banner disappears on `/dashboard`.

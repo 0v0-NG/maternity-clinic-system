@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -13,11 +13,17 @@ import {
   ChevronRight,
   Heart,
   Building2,
+  AlertTriangle,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../hooks/useAuth';
 import { appointmentAPI, motherAPI } from '../../lib/api';
-import { formatDate, formatTimeRange, formatWhoFor } from '../../lib/dateTime';
+import {
+  formatDate,
+  formatTimeRange,
+  formatWhoFor,
+  getDashboardReminderBanner,
+} from '../../lib/dateTime';
 import EmergencyNotice from '../../components/clinic/EmergencyNotice';
 import VerificationBanner, { getVerificationNotice } from '../../components/clinic/VerificationBanner';
 import Card from '../../components/ui/Card';
@@ -30,10 +36,73 @@ import MotherBottomNav from '../../components/clinic/MotherBottomNav';
 export default function DashboardPage() {
   const router = useRouter();
   const { user, logout } = useAuth();
+  const [upcomingAppointments, setUpcomingAppointments] = useState([]);
   const [nextAppointment, setNextAppointment] = useState(null);
   const [verificationStatus, setVerificationStatus] = useState('verified');
   const [verificationNote, setVerificationNote] = useState(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [loading, setLoading] = useState(true);
+
+  const applyAppointments = useCallback((appointments) => {
+    setUpcomingAppointments(appointments);
+    if (appointments.length > 0) {
+      const sorted = [...appointments].sort((a, b) => {
+        const dtA = `${a.slot_date} ${a.start_time}`;
+        const dtB = `${b.slot_date} ${b.start_time}`;
+        return dtA.localeCompare(dtB);
+      });
+      setNextAppointment(sorted[0]);
+    } else {
+      setNextAppointment(null);
+    }
+    setNowMs(Date.now());
+  }, []);
+
+  const refreshUpcomingAppointments = useCallback(async () => {
+    try {
+      const apptRes = await appointmentAPI.list({ view: 'upcoming' });
+      applyAppointments(apptRes?.data?.data || []);
+    } catch {
+      setNowMs(Date.now());
+    }
+  }, [applyAppointments]);
+
+  const loadDashboardData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [apptRes, profileRes] = await Promise.all([
+        appointmentAPI.list({ view: 'upcoming' }),
+        motherAPI.getProfile().catch(() => null),
+      ]);
+
+      const profileData = profileRes?.data?.data;
+      if (profileData) {
+        const status = profileData.verification_status || 'pending';
+        setVerificationStatus(status);
+        setVerificationNote(profileData.verification_note || null);
+        try {
+          const stored = localStorage.getItem('user');
+          if (stored) {
+            const parsed = JSON.parse(stored);
+            parsed.verification_status = status;
+            parsed.verification_note = profileData.verification_note || null;
+            parsed.id_type = profileData.id_type || null;
+            parsed.id_number = profileData.id_number || null;
+            localStorage.setItem('user', JSON.stringify(parsed));
+          }
+        } catch { }
+      } else if (user?.verification_status) {
+        setVerificationStatus(user.verification_status);
+        setVerificationNote(user.verification_note || null);
+      }
+
+      applyAppointments(apptRes?.data?.data || []);
+    } catch (err) {
+      toast.error('Failed to load upcoming appointments.');
+    } finally {
+      setLoading(false);
+    }
+  }, [applyAppointments, user]);
 
   useEffect(() => {
     // Access control: only mothers may see this page
@@ -67,59 +136,34 @@ export default function DashboardPage() {
     }
 
     loadDashboardData();
-  }, [router]);
+  }, [router, loadDashboardData]);
 
-  const loadDashboardData = async () => {
-    setLoading(true);
-    try {
-      const [apptRes, profileRes] = await Promise.all([
-        appointmentAPI.list({ view: 'upcoming' }),
-        motherAPI.getProfile().catch(() => null),
-      ]);
+  useEffect(() => {
+    const intervalId = setInterval(() => {
+      refreshUpcomingAppointments();
+    }, 60 * 1000);
 
-      const profileData = profileRes?.data?.data;
-      if (profileData) {
-        const status = profileData.verification_status || 'pending';
-        setVerificationStatus(status);
-        setVerificationNote(profileData.verification_note || null);
-        try {
-          const stored = localStorage.getItem('user');
-          if (stored) {
-            const parsed = JSON.parse(stored);
-            parsed.verification_status = status;
-            parsed.verification_note = profileData.verification_note || null;
-            parsed.id_type = profileData.id_type || null;
-            parsed.id_number = profileData.id_number || null;
-            localStorage.setItem('user', JSON.stringify(parsed));
-          }
-        } catch { }
-      } else if (user?.verification_status) {
-        setVerificationStatus(user.verification_status);
-        setVerificationNote(user.verification_note || null);
-      }
+    const handleFocusOrVisible = () => {
+      if (document.visibilityState === 'hidden') return;
+      refreshUpcomingAppointments();
+    };
 
-      const appointments = apptRes?.data?.data || [];
-      // Pick earliest upcoming appointment
-      if (appointments.length > 0) {
-        const sorted = [...appointments].sort((a, b) => {
-          const dtA = `${a.slot_date} ${a.start_time}`;
-          const dtB = `${b.slot_date} ${b.start_time}`;
-          return dtA.localeCompare(dtB);
-        });
-        setNextAppointment(sorted[0]);
-      } else {
-        setNextAppointment(null);
-      }
-    } catch (err) {
-      toast.error('Failed to load upcoming appointments.');
-    } finally {
-      setLoading(false);
-    }
-  };
+    window.addEventListener('focus', handleFocusOrVisible);
+    document.addEventListener('visibilitychange', handleFocusOrVisible);
+
+    return () => {
+      clearInterval(intervalId);
+      window.removeEventListener('focus', handleFocusOrVisible);
+      document.removeEventListener('visibilitychange', handleFocusOrVisible);
+    };
+  }, [refreshUpcomingAppointments]);
 
   const displayName = user?.name ? user.name.split(' ')[0] : 'Mother';
   const isVerifiedAccount = verificationStatus === 'verified';
   const verificationNotice = getVerificationNotice(verificationStatus, verificationNote);
+  const reminderBanner = !loading
+    ? getDashboardReminderBanner(upcomingAppointments, nowMs)
+    : null;
 
   return (
     <div className="min-h-screen bg-clinic-50 pb-24">
@@ -152,6 +196,32 @@ export default function DashboardPage() {
       <main className="max-w-md mx-auto px-4 py-5 space-y-6">
         {!loading && !isVerifiedAccount && (
           <VerificationBanner status={verificationStatus} note={verificationNote} />
+        )}
+
+        {reminderBanner && (
+          <Link
+            href={`/appointments/${reminderBanner.appointment.id}`}
+            role="status"
+            className={`block rounded-xl border p-3.5 transition-shadow hover:shadow-sm ${
+              reminderBanner.urgency === 'urgent'
+                ? 'bg-amber-50 border-2 border-amber-400 text-amber-950'
+                : 'bg-primary-50 border-primary-300 text-clinic-dark'
+            }`}
+          >
+            <div className="flex items-start gap-3 text-xs leading-relaxed">
+              {reminderBanner.urgency === 'urgent' ? (
+                <AlertTriangle size={18} className="text-amber-600 flex-shrink-0 mt-0.5" />
+              ) : (
+                <Clock size={18} className="text-primary-600 flex-shrink-0 mt-0.5" />
+              )}
+              <div className="flex-1 space-y-1">
+                <p className="font-bold">{reminderBanner.message}</p>
+                <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold underline">
+                  View appointment details <ChevronRight size={13} />
+                </span>
+              </div>
+            </div>
+          </Link>
         )}
 
         {/* Next Appointment Card */}
